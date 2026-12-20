@@ -6,6 +6,10 @@
 
 Compare seu currículo com uma vaga, confira a evidência por requisito e revise uma versão adaptada. A interface distingue requisitos obrigatórios e desejáveis e mostra comprovados, divergências e pontos a confirmar. A adaptação passa pela sua revisão antes do download.
 
+[Demonstração com dados fictícios](docs/demo.md) · [Segurança](SECURITY.md) · [Licença MIT](LICENSE)
+
+![Comparação local de uma vaga fictícia e um currículo de demonstração](docs/comparison.png)
+
 ### Executar no Windows
 
 1. Configure Python 3.11.5 ou superior (recomendado 3.12). Na pasta extraída do ZIP, crie o ambiente e instale as dependências.
@@ -24,7 +28,7 @@ Para executáveis portáteis, use `local-settings.json` na raiz com as chaves op
 - Cole a descrição ou importe um anúncio público pelo link. Revise o texto antes de comparar. Cole o texto do currículo ou importe DOCX ou PDF textual. O app identifica o cargo e a empresa pelo título ou por expressões da descrição, em português ou inglês. Para anúncios bloqueados, abra o link pelo navegador e copie o título e a descrição. **Colar descrição** usa a área de transferência apenas ao clicar. Também é possível usar Ctrl+V.
 - A tela mostra a etapa atual e o tempo decorrido. A comparação usa seções de requisitos e associa os itens a trechos numerados do currículo com o Ollama. Condições de pagamento e etapas de seleção são filtradas. Anúncios sem divisões claras podem exigir correções no texto. Há um limite de 32 itens. Compare novamente depois de alterar a entrada. Sem mudanças, o app reaproveita a análise da aba.
 - Confira os trechos usados em cada resultado. A cobertura conta os obrigatórios com evidência entre os obrigatórios identificados. Na ausência deles, considera todos os itens. A lista de termos indica ocorrências literais e a IA pode identificar atividades equivalentes. Nenhuma dessas medidas prevê aprovação.
-- Em **Adaptar currículo**, o editor abre enquanto a IA prepara uma sugestão. O cargo detectado entra como objetivo quando falta essa seção. Confira a proposta antes de aplicá-la. Em caso de dúvida, há perguntas opcionais para incluir informações verdadeiras na revisão. Elas não alteram o original nem recalculam a análise. A IA processa somente na máquina. Depois de configurar as ferramentas, a descrição colada e os arquivos locais podem ser usados offline.
+- Em **Adaptar currículo**, o editor abre enquanto a IA prepara uma sugestão. O cargo detectado entra como objetivo quando falta essa seção. O editor pode substituir uma abertura genérica por habilidades já declaradas, destacar atividades e priorizar projetos inteiros. Em **Ajustes para esta vaga**, use **Ver original** e **Desfazer**. As reformulações geradas pela IA precisam de confirmação. Em caso de dúvida, há perguntas opcionais para incluir informações verdadeiras na revisão. Elas não alteram o original nem recalculam a análise. A IA processa somente na máquina. Depois de configurar as ferramentas, a descrição colada e os arquivos locais podem ser usados offline.
 - **ATS padrão** usa uma coluna, contatos centralizados, objetivo e resumo, habilidades, formação, cursos, idiomas, atividades, experiência e projetos conforme o conteúdo disponível. A prévia do PDF e os downloads em DOCX e PDF verificam a ordem do texto extraído. Os perfis documentados de Greenhouse e Lever são reconhecidos pelo endereço importado. Os demais usam o perfil geral. A empresa decide a triagem também a partir de suas regras e perguntas da candidatura.
 - **Modelo DOCX personalizado** usa controles de conteúdo do Word com etiquetas `reqcv.name`, `reqcv.contact`, `reqcv.body`, `reqcv.summary`, `reqcv.experience`, `reqcv.education`, `reqcv.skills`, `reqcv.projects`, `reqcv.courses`, `reqcv.languages` e `reqcv.other`. Use `reqcv.body` para todas as seções em um único campo, ou distribua o conteúdo pelos campos individuais. Baixe os exemplos dentro do app. O controle de imagem `reqcv.photo` precisa ter uma imagem de exemplo na posição desejada, com o tamanho final do espaço. Se ele existir, o aplicativo pede uma foto JPEG ou PNG e preenche aquela posição.
 - O aplicativo aceita até 7 MB por arquivo. PDFs digitalizados podem ser inseridos como texto. Alguns anúncios precisam ser colados quando o portal exige autenticação ou carrega o conteúdo só no navegador. O primeiro recorte usa modelos DOCX com campos preparados. Confira a prévia antes de baixar e seu documento final no editor que você usa.
@@ -44,6 +48,8 @@ A suíte cobre validação de evidências, exportação ATS, posição do campo 
 
 Compare a résumé with a job posting, review evidence for each requirement and draft an adapted résumé. The Brazilian Portuguese interface identifies confirmed matches, gaps and uncertain requirements.
 
+[Try the fictional example](docs/demo.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
+
 ### Run on Windows
 
 1. Set up Python 3.11.5 or later (3.12 recommended). Run `python -m venv .venv` from the extracted ZIP and install dependencies with `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`.
@@ -55,8 +61,14 @@ Compare a résumé with a job posting, review evidence for each requirement and 
 
 Paste a job description or import a public posting, then paste a résumé or upload a DOCX or text-based PDF. Review the detected role, employer and quoted evidence. The app separates requirements from hiring steps and compensation, then asks the local model to reference numbered résumé excerpts. Check the extracted text carefully for unstructured postings. Up to 32 items are compared. The coverage ratio counts supported mandatory requirements, or all criteria when none are mandatory. Literal terms are displayed separately from semantic matches. These measures cannot predict a hiring decision.
 
-The editor opens while the AI suggests a rewrite. Review the objective and accept only accurate suggestions. Optional questions let you add confirmed facts to the draft. The original analysis remains unchanged. The app can compare pasted descriptions offline after setup. It provides a single-column ATS DOCX and text PDF with a reading-order check, as well as custom DOCX output from tagged Word content controls. Sample templates are available inside the app. A template requests a photo when it contains the `reqcv.photo` picture control with a placeholder drawing.
+The editor opens while the AI suggests a rewrite. The draft can replace a generic introduction with skills already listed in the résumé and reorder complete project groups. Inspect the original and undo individual changes. Review the objective and accept only accurate suggestions. Optional questions let you add confirmed facts to the draft. The original analysis remains unchanged. The app can compare pasted descriptions offline after setup. It provides a single-column ATS DOCX and text PDF with a reading-order check, as well as custom DOCX output from tagged Word content controls. Sample templates are available inside the app. A template requests a photo when it contains the `reqcv.photo` picture control with a placeholder drawing.
 
 Use the light/dark theme switch to change the interface. Only the theme preference is stored in browser storage for the current local address. Preview the ATS PDF before downloading. Each upload is limited to 7 MB. Paste text from scans and from job sites that require authentication or browser-rendered content. Check the preview and review the generated file in your document editor. Hiring decisions remain with the employer. Résumé data is kept in the local session and can be cleared with **Limpar sessão**.
 
 Run `python -m unittest discover -s tests -v` in the project environment and `RequisitoCV.bat --check` to verify the package.
+
+## Licença / License
+
+O código está disponível sob a [licença MIT](LICENSE). O ZIP inclui o lançador e o código. Python, Ollama, o modelo e o LibreOffice são obtidos separadamente e seguem suas próprias licenças.
+
+The code is distributed under the [MIT license](LICENSE). The ZIP includes the launcher and source code. Python, Ollama, the model and LibreOffice are separate downloads under their respective licenses.
