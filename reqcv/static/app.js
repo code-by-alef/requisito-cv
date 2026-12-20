@@ -1,6 +1,18 @@
-import { examples } from "./examples.js";
-
 const $ = id => document.getElementById(id);
+function setTheme(dark) {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  $("theme").textContent = dark ? "☀ Claro" : "☾ Escuro";
+  $("theme").setAttribute("aria-pressed", String(dark));
+  $("theme").title = dark ? "Mudar para tema claro" : "Mudar para tema escuro";
+}
+let preference;
+try { preference = localStorage.getItem("reqcv-theme"); } catch { /* storage disabled */ }
+setTheme(preference ? preference === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
+$("theme").addEventListener("click", () => {
+  setTheme(document.documentElement.dataset.theme !== "dark");
+  try { localStorage.setItem("reqcv-theme", document.documentElement.dataset.theme); } catch { /* tab only */ }
+});
+
 const state = {
   analysis: null, profile: "general", profiles: {}, template: null,
   previewUrl: null, revision: 0, pending: false,
@@ -47,9 +59,20 @@ function notify(text = "", mode = "", scroll = false) {
 
 function busy(active) {
   state.pending = active;
-  for (const id of ["import-job", "analyze", "adapt", "ats-docx", "ats-pdf", "clear"]) $(id).disabled = active;
+  for (const id of ["import-job", "resume-file", "template-file", "analyze", "next", "adapt", "ats-docx", "ats-pdf", "ats-preview", "clear", "paste-job"]) $(id).disabled = active;
   $("template-preview").disabled = active || !state.template;
   $("template-docx").disabled = active || !state.template;
+}
+
+function timer(target) {
+  const start = performance.now();
+  const update = () => {
+    const seconds = Math.floor((performance.now() - start) / 1000);
+    target.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  };
+  update();
+  const id = setInterval(update, 1000);
+  return () => clearInterval(id);
 }
 
 async function run(message, action) {
@@ -109,6 +132,9 @@ function sourceChanged() {
   state.analysis = null;
   $("comparison").hidden = true;
   $("adaptation").hidden = true;
+  for (const id of ["role", "company", "terms", "metrics", "warnings", "findings", "evidence-count", "progress-detail", "questions"]) {
+    $(id).replaceChildren();
+  }
   $("editor").replaceChildren();
   $("suggestions").replaceChildren();
   $("candidate").value = "";
@@ -148,13 +174,27 @@ async function refreshTools() {
 
 $("import-job").addEventListener("click", () => {
   const field = $("url");
-  if (!field.value.trim() || !field.reportValidity()) {
+  let link;
+  try { link = new URL(field.value.trim()); } catch { /* invalid URL */ }
+  if (!link || !["https:", "http:"].includes(link.protocol) || link.username || link.password) {
     notify("Informe um link público ou cole a descrição da vaga.", "error");
     return;
   }
   run("Buscando o anúncio…", async current => {
-    const result = await (await api("/api/vacancy", { url: field.value.trim() })).json();
+    let result;
+    try {
+      result = await (await api("/api/vacancy", { url: link.href })).json();
+    } catch (error) {
+      if (!current()) return;
+      $("job-source").textContent = error.message;
+      $("manual").hidden = false;
+      $("open-job").href = link.href;
+      $("job").focus();
+      notify();
+      return;
+    }
     if (!current()) return;
+    $("manual").hidden = true;
     $("job").value = result.text;
     sourceChanged();
     state.profile = result.profile;
@@ -180,35 +220,45 @@ $("resume-file").addEventListener("change", () => {
   });
 });
 
-$("example").addEventListener("change", () => {
-  const sample = examples[$("example").value];
-  if (!sample || state.pending) return;
-  sourceChanged();
-  state.profile = "general";
-  $("job-source").textContent = "Se o link não abrir, cole a descrição abaixo.";
-  $("url").value = "";
-  $("job").value = sample.job;
-  $("resume").value = sample.resume;
-  $("resume-file").value = "";
-  $("resume-source").textContent = "Currículo fictício do exemplo.";
-  notify();
+$("paste-job").addEventListener("click", async () => {
+  $("job").focus();
+  const revision = state.revision;
+  try {
+    const text = (await navigator.clipboard.readText()).trim();
+    if (revision !== state.revision || !text) return;
+    if ($("job").value.trim() && !window.confirm("Substituir a descrição atual pelo texto copiado?")) return;
+    $("job").value = text.slice(0, 14000);
+    $("job").dispatchEvent(new Event("input"));
+    if (text.length > 14000) notify("Texto abreviado. Revise os requisitos antes de comparar.");
+  } catch {
+    $("job-source").textContent = "Pressione Ctrl+V no campo abaixo para colar a descrição.";
+  }
 });
 
-$("job").addEventListener("input", sourceChanged);
+$("job").addEventListener("input", () => {
+  if (!$("manual").hidden && $("job").value.trim()) {
+    $("manual").hidden = true;
+    $("job-source").textContent = "A comparação usará o texto abaixo.";
+    state.profile = "general";
+  }
+  sourceChanged();
+});
 $("resume").addEventListener("input", sourceChanged);
 $("url").addEventListener("input", () => {
-  if (state.profile !== "general") {
-    state.profile = "general";
-    $("job-source").textContent = "Se o link não abrir, cole a descrição abaixo.";
-    sourceChanged();
-  }
+  $("manual").hidden = true;
+  $("open-job").removeAttribute("href");
+  state.profile = "general";
+  $("job-source").textContent = "Se o link não abrir, cole a descrição abaixo.";
+  sourceChanged();
 });
 
 $("clear").addEventListener("click", () => {
   if (!window.confirm("Limpar os textos, a comparação e a adaptação desta sessão?")) return;
   $("source-form").reset();
-  $("example").value = "";
+  $("manual").hidden = true;
+  $("open-job").removeAttribute("href");
   $("format").value = "ats";
+  $("format").dispatchEvent(new Event("change"));
   $("filter").value = "all";
   $("job-source").textContent = "Se o link não abrir, cole a descrição abaixo.";
   $("resume-source").textContent = "DOCX ou PDF com texto selecionável.";
@@ -217,6 +267,48 @@ $("clear").addEventListener("click", () => {
   notify("Sessão limpa.");
   $("job").focus();
 });
+
+function normalized(text) {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+    .replace(/[^\p{L}\d+#]+/gu, " ").trim();
+}
+
+function termsFrom(text) {
+  const phrase = text.replace(/^(?:ability to|current residence in|availability of at least|knowledge of|proficiency in|experiência (?:com|em)|conhecimento (?:de|em)|residência (?:em|no)|domínio de|habilidade (?:em|para))\s+/i, "");
+  return phrase.split(/\s+(?:e|ou|and|or)\s+|[,;]\s+/i)
+    .map(term => term.trim().replace(/[.:;]$/, ""))
+    .filter(term => term.length >= 2 && term.length <= 65);
+}
+
+function renderSummary() {
+  const { role, company, notes, findings } = state.analysis;
+  $("role").textContent = role || "Comparação";
+  $("company").textContent = company || "Requisitos da vaga";
+  const required = findings.filter(item => item.category === "required");
+  const base = required.length ? required : findings;
+  const count = base.filter(item => item.status === "matched").length;
+  $("evidence-count").textContent = (required.length ? "Requisitos obrigatórios" : "Requisitos") + " · " + count + " de " + base.length + " com evidência";
+  $("evidence-bar").max = base.length;
+  $("evidence-bar").value = count;
+  $("warnings").textContent = (notes || []).join(" ");
+  $("warnings").hidden = !notes?.length;
+  const keywords = new Map();
+  for (const item of findings) {
+    for (const term of termsFrom(item.job_quote)) keywords.set(normalized(term), term);
+  }
+  const cv = " " + normalized($("resume").value) + " ";
+  const terms = $("terms");
+  terms.replaceChildren();
+  for (const present of [true, false]) {
+    const labels = [...keywords].filter(([key]) => cv.includes(" " + key + " ") === present);
+    if (!labels.length) continue;
+    const row = element("div", "tags");
+    row.append(element("strong", "", present ? "No currículo" : "Sem menção literal"));
+    for (const [, term] of labels.slice(0, 12)) row.append(element("span", present ? "matched" : "uncertain", term));
+    terms.append(row);
+  }
+  if (terms.childElementCount) terms.append(element("p", "field-note", "A lista compara a grafia. A IA avalia o sentido nos trechos abaixo."));
+}
 
 function renderFindings() {
   const items = state.analysis?.findings || [];
@@ -230,7 +322,8 @@ function renderFindings() {
     metric.append(element("strong", "", String(total.length)),
       element("span", "state " + key, status.icon + " " + status.label),
       element("p", "", required + (required === 1 ? " obrigatório" : " obrigatórios") + " · " +
-        desired + (desired === 1 ? " desejável" : " desejáveis")));
+        desired + (desired === 1 ? " desejável" : " desejáveis") +
+        (total.length > required + desired ? " · " + (total.length - required - desired) + " sem tipo" : "")));
     metrics.append(metric);
   }
 
@@ -257,12 +350,28 @@ function renderFindings() {
 $("filter").addEventListener("change", renderFindings);
 $("source-form").addEventListener("submit", event => {
   event.preventDefault();
-  sourceChanged();
-  run("A IA local está comparando a vaga e o currículo…", async current => {
-    const result = await (await api("/api/analyze", sourceData())).json();
+  if (state.analysis) return step("comparison", true);
+  run("", async current => {
+    const data = sourceData();
+    $("stage").textContent = "Identificando o cargo e os requisitos…";
+    $("progress").hidden = false;
+    $("progress").scrollIntoView({ block: "nearest" });
+    const stop = timer($("elapsed"));
+    let result;
+    try {
+      const info = await (await api("/api/prepare", data)).json();
+      if (!current()) return;
+      $("progress-detail").textContent = [info.role, info.company, info.count + " trechos da vaga"].filter(Boolean).join(" · ");
+      $("stage").textContent = "Comparando evidências com a IA local…";
+      result = await (await api("/api/analyze", data)).json();
+    } finally {
+      stop();
+      $("progress").hidden = true;
+    }
     if (!current()) return;
     state.analysis = result;
     $("filter").value = "all";
+    renderSummary();
     renderFindings();
     $("comparison").hidden = false;
     step("comparison", true);
@@ -305,11 +414,51 @@ function applyProfile() {
   if (profile?.source) $("profile-source").href = profile.source;
 }
 
-function renderDraft(data) {
-  $("candidate").value = data.draft.name;
-  $("contact").value = data.draft.contact;
+function renderQuestions(draft) {
+  const target = $("questions");
+  const pending = state.analysis.findings.filter(item => item.status === "uncertain");
+  target.hidden = !pending.length;
+  target.replaceChildren(element("h3", "", "Quer complementar o currículo?"),
+    element("p", "", "Opcional. Escreva apenas fatos que você pode confirmar, no idioma do currículo. A comparação acima mantém o resultado do original."));
+  for (const item of pending) {
+    const details = element("details");
+    const summary = element("summary", "", item.requirement);
+    const fact = element("textarea");
+    fact.rows = 3;
+    fact.maxLength = 450;
+    fact.placeholder = "Qual experiência ou informação confirma este requisito?";
+    fact.setAttribute("aria-label", "Informação para " + item.requirement);
+    const add = element("button", "button outline small", "Incluir na revisão");
+    add.type = "button";
+    add.addEventListener("click", () => {
+      const value = fact.value.trim().replace(/\s+/g, " ");
+      if (!value) return fact.focus();
+      const english = draft.sections.some(block => ["Objective", "Summary", "Work Experience", "Skills", "Education", "Projects"].includes(block.heading));
+      const label = english ? "Additional Information" : "Informações adicionais";
+      const section = Array.from($("editor").children).find(node => node.querySelector("input").value === label);
+      if (!section && $("editor").childElementCount >= 18) return notify("Use até 18 seções no currículo.", "error", true);
+      const area = section ? section.querySelector("textarea") : renderSection(label);
+      area.value = [area.value.trim(), value].filter(Boolean).join("\n");
+      resetPreview();
+      details.replaceChildren(element("summary", "", "✓ Incluído em " + label), element("p", "", value));
+      details.open = false;
+      area.focus();
+    });
+    details.append(summary, element("p", "", item.explanation), fact, add);
+    target.append(details);
+  }
+}
+
+function renderDraft(draft) {
+  $("candidate").value = draft.name;
+  $("contact").value = draft.contact;
   $("editor").replaceChildren();
-  const areas = data.draft.sections.map(item => renderSection(item.heading, item.lines));
+  applyProfile();
+  renderQuestions(draft);
+  return draft.sections.map(item => renderSection(item.heading, item.lines));
+}
+
+function showSuggestions(data, areas) {
   const target = $("suggestions");
   target.replaceChildren(element("h3", "", "Sugestões da IA"));
   for (const change of data.suggestions) {
@@ -319,7 +468,7 @@ function renderDraft(data) {
     const actions = element("div", "downloads");
     actions.append(apply, ignore);
     card.append(element("p", "", "Original: " + change.source),
-      element("strong", "", change.replacement), element("p", "", change.reason), actions);
+      element("strong", "", change.replacement), element("p", "", "Confira se a nova frase mantém o sentido e os fatos do original."), actions);
     apply.addEventListener("click", () => {
       const area = areas[change.section];
       const lines = area.value.split("\n");
@@ -336,16 +485,37 @@ function renderDraft(data) {
     target.append(card);
   }
   if (!data.suggestions.length) target.append(element("p", "field-note", "A IA deixou o texto original para sua revisão."));
-  applyProfile();
 }
 
-$("adapt").addEventListener("click", () => run("Preparando sugestões de adaptação…", async current => {
-  const result = await (await api("/api/adapt", { ...sourceData(), analysis: state.analysis })).json();
-  if (!current()) return;
-  renderDraft(result);
-  $("adaptation").hidden = false;
-  step("adaptation", true);
-}));
+async function suggest(data, areas, current) {
+  const elapsed = element("span");
+  const target = $("suggestions");
+  target.replaceChildren("Já pode editar. A IA prepara uma sugestão… ", elapsed);
+  const stop = timer(elapsed);
+  try {
+    const result = await (await api("/api/adapt", data)).json();
+    if (current()) showSuggestions(result, areas);
+  } catch (error) {
+    if (current()) target.textContent = error.message + " Você pode seguir com a edição manual.";
+  } finally {
+    stop();
+  }
+}
+
+function openDraft() {
+  if (!$("adaptation").hidden) return step("adaptation", true);
+  run("Organizando o currículo…", async current => {
+    const data = { ...sourceData(), analysis: state.analysis };
+    const draft = await (await api("/api/draft", data)).json();
+    if (!current()) return;
+    const areas = renderDraft(draft);
+    $("adaptation").hidden = false;
+    step("adaptation", true);
+    void suggest(data, areas, current);
+  });
+}
+$("adapt").addEventListener("click", openDraft);
+$("next").addEventListener("click", openDraft);
 
 $("add-section").addEventListener("click", () => {
   if ($("editor").childElementCount >= 18) return notify("Use até 18 seções no currículo.", "error", true);
@@ -386,7 +556,7 @@ $("format").addEventListener("change", () => {
   const custom = $("format").value === "custom";
   $("ats-output").hidden = custom;
   $("custom-output").hidden = !custom;
-  if (!custom) resetPreview();
+  resetPreview();
 });
 
 $("template-file").addEventListener("change", () => {
@@ -422,18 +592,24 @@ $("template-docx").addEventListener("click", () => run("Preenchendo o modelo…"
   notify("O DOCX personalizado está disponível para download.");
 }));
 
-$("template-preview").addEventListener("click", () => run("Renderizando a prévia no LibreOffice local…", async current => {
-  const response = await api("/api/template/preview", templateForm());
-  if (!current()) return;
-  resetPreview();
-  state.previewUrl = URL.createObjectURL(await response.blob());
-  $("preview-note").hidden = response.headers.get("X-Template-Review") !== "needed";
-  $("preview-note").textContent = "Revise o espaço do modelo. A prévia ganhou páginas ou contém trechos que não foram localizados.";
-  $("preview-link").href = state.previewUrl;
-  $("preview-frame").src = state.previewUrl;
-  $("visual-preview").hidden = false;
-  $("visual-preview").scrollIntoView({ block: "start" });
-}));
+function preview(ats) {
+  return run("Renderizando a prévia no LibreOffice local…", async current => {
+    const draft = draftData();
+    const response = ats ? await api("/api/export/pdf", { draft, profile: state.profile })
+      : await api("/api/template/preview", templateForm());
+    if (!current() || ats !== ($("format").value === "ats") || JSON.stringify(draft) !== JSON.stringify(draftData())) return;
+    resetPreview();
+    state.previewUrl = URL.createObjectURL(await response.blob());
+    $("preview-note").hidden = response.headers.get("X-Template-Review") !== "needed";
+    $("preview-note").textContent = "Revise o espaço do modelo. A prévia ganhou páginas ou contém trechos que não foram localizados.";
+    $("preview-link").href = state.previewUrl;
+    $("preview-frame").src = state.previewUrl;
+    $("visual-preview").hidden = false;
+    $("visual-preview").scrollIntoView({ block: "start" });
+  });
+}
+$("template-preview").addEventListener("click", () => preview(false));
+$("ats-preview").addEventListener("click", () => preview(true));
 
 window.addEventListener("pagehide", resetPreview);
 refreshTools();

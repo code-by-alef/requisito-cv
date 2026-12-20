@@ -110,6 +110,17 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         self.assertEqual(self.client.get("/api/health", headers={"Origin": "https://example.com"}).status_code, 403)
 
+    def test_local_preview_and_draft_do_not_wait_for_generation(self):
+        data = {"job": "Recepcionista\n" + JOB, "resume": RESUME}
+        with patch("reqcv.local_ai._ask", side_effect=AssertionError("Unexpected model request")):
+            preview = self.client.post("/api/prepare", json=data).json()
+            draft = self.client.post("/api/draft", json=data).json()
+        self.assertEqual(preview["role"], "Recepcionista")
+        self.assertEqual(preview["count"], 2)
+        self.assertEqual(draft["sections"][0]["lines"], ["Recepcionista"])
+        self.assertEqual(self.client.get("/assets/examples.js").status_code, 404)
+        self.assertNotIn("Carregar exemplo", self.client.get("/").text)
+
     def test_public_link_guard_and_structured_job_extraction(self):
         response = self.client.post("/api/vacancy", json={"url": "http://127.0.0.1/"})
         self.assertEqual(response.status_code, 422)

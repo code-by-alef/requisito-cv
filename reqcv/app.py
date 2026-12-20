@@ -11,6 +11,7 @@ from . import local_ai
 from .documents import (DOCX_MIME, ats_docx, convert_documents, convert_pdf, office_path, pdf_text,
                         read_docx, read_resume, verify_order)
 from .errors import UserError
+from .posting import parse_posting
 from .schemas import AdaptRequest, Draft, ExportRequest, Inputs, Vacancy, compact
 from .templates import example_template, field_values, fill_template, template_info
 from .vacancies import PROFILES, import_vacancy
@@ -85,7 +86,7 @@ def index():
 
 @app.get("/assets/{name}")
 def asset(name: str):
-    allow = {"app.js": "text/javascript", "style.css": "text/css", "examples.js": "text/javascript"}
+    allow = {"app.js": "text/javascript", "style.css": "text/css"}
     if name not in allow:
         return error("Arquivo indisponível.", 404)
     return Response((ASSETS / name).read_bytes(), media_type=allow[name])
@@ -120,6 +121,17 @@ async def resume(file: UploadFile = File(...)):
 @app.post("/api/analyze")
 def analysis(inputs: Inputs):
     return local_ai.analyze(inputs)
+
+
+@app.post("/api/prepare")
+def prepare(inputs: Inputs):
+    posting = parse_posting(inputs.job)
+    return {"role": posting.role, "company": posting.company, "count": len(posting.criteria)}
+
+
+@app.post("/api/draft")
+def draft(inputs: AdaptRequest):
+    return local_ai.prepare_draft(inputs)
 
 
 @app.post("/api/adapt")
