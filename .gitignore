@@ -1,0 +1,7 @@
+.venv/
+.review/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+local-settings.json

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>RequisitoCV · Currículo para vagas</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="top-inner">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">✓</span> RequisitoCV</a>
+      <div class="top-actions">
+        <span class="runtime" id="runtime"><i></i> Verificando IA</span>
+        <button type="button" class="button quiet small" id="clear">Limpar sessão</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="intro" aria-labelledby="main-heading">
+      <h1 id="main-heading">Seu currículo, vaga por vaga.</h1>
+      <p>Veja o que seu currículo comprova, identifique o que falta confirmar e prepare uma versão para a vaga.</p>
+    </section>
+    <nav class="steps" aria-label="Etapas">
+      <a class="current" href="#materials" data-step="materials" aria-current="step"><span>1</span> Vaga e currículo</a>
+      <a href="#comparison" data-step="comparison"><span>2</span> Comparação</a>
+      <a href="#adaptation" data-step="adaptation"><span>3</span> Adaptação</a>
+    </nav>
+    <div id="setup" class="notice" hidden></div>
+    <section id="materials" aria-label="Vaga e currículo">
+      <div class="section-line">
+        <h2>Vaga e currículo</h2>
+        <label class="example-picker">Carregar exemplo
+          <select id="example">
+            <option value="">Escolha uma vaga fictícia</option>
+            <option value="data">Analista de dados</option>
+            <option value="admin">Auxiliar administrativo</option>
+            <option value="service">Atendente de restaurante</option>
+          </select>
+        </label>
+      </div>
+      <form id="source-form">
+        <div class="columns">
+          <article class="panel input-panel">
+            <div class="panel-title"><span class="category-icon" aria-hidden="true">▤</span><h3>Descrição da vaga</h3></div>
+            <div class="inline-fields">
+              <label for="url">Link da vaga</label>
+              <div class="inline-controls"><input id="url" type="url" placeholder="https://…" maxlength="2048"><button type="button" class="button outline" id="import-job">Importar</button></div>
+              <p class="field-note" id="job-source">Se o link não abrir, cole a descrição abaixo.</p>
+            </div>
+            <label for="job">Texto da vaga</label>
+            <textarea id="job" placeholder="Cole a descrição ou importe pelo link acima." maxlength="14000" minlength="15" required></textarea>
+          </article>
+          <article class="panel input-panel">
+            <div class="panel-title"><span class="category-icon" aria-hidden="true">▧</span><h3>Seu currículo</h3></div>
+            <label for="resume-file">Arquivo do currículo</label>
+            <input type="file" id="resume-file" accept=".docx,.pdf">
+            <p class="field-note" id="resume-source">DOCX ou PDF com texto selecionável.</p>
+            <label for="resume">Texto do currículo</label>
+            <textarea id="resume" placeholder="Cole seu currículo ou revise o texto extraído do arquivo." maxlength="18000" minlength="15" required></textarea>
+          </article>
+        </div>
+        <div class="form-footer">
+          <p>O currículo e a análise ficam neste computador.</p>
+          <button class="button primary" id="analyze">Comparar com IA <span aria-hidden="true">→</span></button>
+        </div>
+      </form>
+    </section>
+    <div id="feedback" class="feedback" aria-live="polite" hidden></div>
+    <section id="comparison" hidden>
+      <div class="section-line"><h2>Comparação</h2><button type="button" class="button primary" id="adapt">Adaptar currículo <span aria-hidden="true">→</span></button></div>
+      <div class="metrics" id="metrics"></div>
+      <div class="section-line filters">
+        <h3>Requisitos da vaga</h3>
+        <label class="example-picker">Mostrar
+          <select id="filter">
+            <option value="all">Todos</option>
+            <option value="matched">Comprovados</option>
+            <option value="conflict">Divergências</option>
+            <option value="uncertain">A confirmar</option>
+          </select>
+        </label>
+      </div>
+      <div id="findings" class="findings"></div>
+    </section>
+    <section id="adaptation" hidden>
+      <div class="section-line"><h2>Adaptação</h2><button type="button" class="button outline" id="add-section">Adicionar seção</button></div>
+      <div class="columns editor-grid">
+        <article class="panel edit-panel">
+          <h3>Currículo para revisar</h3>
+          <div class="edit-header">
+            <label>Nome<input id="candidate" maxlength="140"></label>
+            <label>Contato<textarea id="contact" rows="2" maxlength="400"></textarea></label>
+          </div>
+          <div id="editor"></div>
+          <div id="suggestions"></div>
+        </article>
+        <aside class="panel output-panel">
+          <h3>Exportar currículo</h3>
+          <label for="format">Formato de apresentação</label>
+          <select id="format"><option value="ats">ATS padrão</option><option value="custom">Modelo DOCX personalizado</option></select>
+          <div id="ats-output">
+            <p class="profile-name" id="profile-name"></p>
+            <p id="profile-description"></p>
+            <a id="profile-source" target="_blank" rel="noreferrer" hidden>Orientações da plataforma ↗</a>
+            <div class="downloads"><button type="button" id="ats-docx" class="button primary">Baixar DOCX</button><button type="button" id="ats-pdf" class="button outline">Baixar PDF</button></div>
+          </div>
+          <div id="custom-output" hidden>
+            <label for="template-file">Modelo DOCX com campos preparados</label>
+            <input type="file" id="template-file" accept=".docx">
+            <div class="template-links"><a href="/api/template/example/plain">Exemplo sem foto</a><a href="/api/template/example/photo">Exemplo com foto</a></div>
+            <p id="template-fields" class="field-note"></p>
+            <div id="photo-field" hidden><label for="photo">Foto para o modelo</label><input type="file" id="photo" accept="image/jpeg,image/png"></div>
+            <div class="downloads"><button type="button" id="template-preview" class="button outline" disabled>Ver prévia</button><button type="button" id="template-docx" class="button primary" disabled>Baixar DOCX</button></div>
+          </div>
+        </aside>
+      </div>
+      <article id="visual-preview" class="panel visual-preview" hidden>
+        <div class="section-line"><h3>Prévia do modelo</h3><a id="preview-link" target="_blank" rel="noopener">Abrir em nova aba ↗</a></div>
+        <p class="notice" id="preview-note" hidden></p>
+        <iframe id="preview-frame" title="Prévia PDF do currículo personalizado"></iframe>
+      </article>
+    </section>
+  </main>
+  <footer><span>RequisitoCV</span><span>Preparação de currículo para revisão</span></footer>
+</body>
+</html>
