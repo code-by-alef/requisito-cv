@@ -63,11 +63,10 @@ class Draft(StrictModel):
 class Suggestion(StrictModel):
     source_id: int = Field(ge=1, le=300)
     replacement: str = Field(min_length=8, max_length=700)
-    reason: str = Field(min_length=1, max_length=400)
 
 
 class Rewrite(StrictModel):
-    suggestions: list[Suggestion] = Field(max_length=3)
+    suggestions: list[Suggestion] = Field(min_length=1, max_length=3)
 
 
 class AdaptRequest(Inputs):

@@ -7,8 +7,8 @@ from PIL import Image
 
 from reqcv.app import app
 from reqcv.documents import ats_docx, convert_documents, office_path, pdf_text, read_docx, verify_order
-from reqcv.local_ai import adapt, analyze
-from reqcv.schemas import AdaptRequest, Analysis, Draft, Finding, Inputs, Rewrite, Section, Suggestion
+from reqcv.local_ai import Choice, Decisions, adapt, analyze
+from reqcv.schemas import AdaptRequest, Draft, Inputs, Rewrite, Section, Suggestion
 from reqcv.templates import example_template, fill_template, template_info
 from reqcv.vacancies import extract_article
 
@@ -34,27 +34,23 @@ def picture():
 
 class ComparisonTests(unittest.TestCase):
     def test_invalid_evidence_cannot_mark_a_requirement_as_matched(self):
-        items = [
-            Finding(requirement="Conferência", job_quote="conferência de pedidos", category="required",
-                    status="matched", resume_quote="conferi pedidos", explanation="Atividade relevante."),
-            Finding(requirement="Excel", job_quote="Excel", category="desired",
-                    status="matched", resume_quote="Organizei documentos", explanation="Verificado."),
-            Finding(requirement="Atividade sem evidência", job_quote="conferência de pedidos", category="required",
-                    status="matched", resume_quote="Usava Excel todos os dias", explanation="Verificado."),
-            Finding(requirement="Inexistente", job_quote="Disponibilidade noturna", category="required",
-                    status="conflict", resume_quote="", explanation="Não informado."),
-        ]
-        with patch("reqcv.local_ai._ask", return_value=Analysis(findings=items)):
-            result = analyze(Inputs(job=JOB, resume=RESUME))
+        choices = Decisions(choices=[
+            Choice(job=1, cv=2, status="matched", kind="required"),
+            Choice(job=2, cv=2, status="matched", kind="desired"),
+            Choice(job=3, cv=999, status="matched", kind="required"),
+            Choice(job=30, cv=1, status="conflict", kind="required"),
+        ])
+        with patch("reqcv.local_ai._ask", return_value=choices):
+            result = analyze(Inputs(job=JOB + " Obrigatório: inglês.", resume=RESUME))
         self.assertEqual([(item.category, item.status) for item in result.findings],
                          [("required", "matched"), ("desired", "uncertain"), ("required", "uncertain")])
         self.assertEqual(result.findings[2].resume_quote, "")
 
     def test_adaptation_keeps_source_and_filters_unsourced_excel_and_numbers(self):
         candidates = Rewrite(suggestions=[
-            Suggestion(source_id=2, replacement="Conferi 42 pedidos", reason="Quantifique"),
-            Suggestion(source_id=2, replacement="Conferi pedidos usando Excel", reason="Destaque"),
-            Suggestion(source_id=2, replacement="Conferi pedidos e organizei documentos.", reason="Priorize a vaga"),
+            Suggestion(source_id=2, replacement="Conferi 42 pedidos"),
+            Suggestion(source_id=2, replacement="Conferi pedidos usando Excel"),
+            Suggestion(source_id=2, replacement="Conferi pedidos e organizei documentos."),
         ])
         with patch("reqcv.local_ai._ask", return_value=candidates):
             draft, suggestions = adapt(AdaptRequest(job=JOB, resume=RESUME))
