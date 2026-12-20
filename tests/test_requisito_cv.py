@@ -14,8 +14,8 @@ from reqcv.vacancies import extract_article
 
 
 DRAFT = Draft(name="Lúcia Mendes", contact="lucia@example.com", sections=[
-    Section(heading="Experiência profissional", lines=["Organizei documentos e conferi pedidos."]),
-    Section(heading="Formação acadêmica", lines=["Ensino médio completo."]),
+    Section(heading="Educação", lines=["Ensino médio completo."]),
+    Section(heading="Experiências anteriores", lines=["Organizei documentos e conferi pedidos."]),
 ])
 JOB = "Obrigatório: conferência de pedidos. Desejável: Excel."
 RESUME = """Lúcia Mendes
@@ -52,9 +52,9 @@ class ComparisonTests(unittest.TestCase):
 
     def test_adaptation_keeps_source_and_filters_unsourced_excel_and_numbers(self):
         candidates = Rewrite(suggestions=[
-            Suggestion(source_id=1, replacement="Conferi 42 pedidos", reason="Quantifique"),
-            Suggestion(source_id=1, replacement="Conferi pedidos usando Excel", reason="Destaque"),
-            Suggestion(source_id=1, replacement="Conferi pedidos e organizei documentos.", reason="Priorize a vaga"),
+            Suggestion(source_id=2, replacement="Conferi 42 pedidos", reason="Quantifique"),
+            Suggestion(source_id=2, replacement="Conferi pedidos usando Excel", reason="Destaque"),
+            Suggestion(source_id=2, replacement="Conferi pedidos e organizei documentos.", reason="Priorize a vaga"),
         ])
         with patch("reqcv.local_ai._ask", return_value=candidates):
             draft, suggestions = adapt(AdaptRequest(job=JOB, resume=RESUME))

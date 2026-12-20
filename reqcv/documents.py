@@ -8,6 +8,9 @@ import tempfile
 from zipfile import BadZipFile, ZipFile
 
 from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 from lxml import etree
@@ -15,7 +18,7 @@ from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
 from .errors import UserError
-from .schemas import Draft, compact
+from .schemas import Draft, compact, group
 
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -96,42 +99,119 @@ def read_resume(filename: str, blob: bytes) -> dict:
     return {"text": text[:18000], "truncated": len(text) > 18000}
 
 
+def _divider(paragraph):
+    border = OxmlElement("w:pBdr")
+    edge = OxmlElement("w:top")
+    for key, value in {"val": "single", "sz": "8", "color": "222222", "space": "6"}.items():
+        edge.set(qn("w:" + key), value)
+    border.append(edge)
+    paragraph._p.get_or_add_pPr().insert_element_before(border, "w:spacing", "w:jc")
+    paragraph.paragraph_format.space_before = Pt(15)
+
+
+def _contact(document, line):
+    paragraph = document.add_paragraph()
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    paragraph.paragraph_format.keep_with_next = True
+    pattern = r"(https?://[^\s|]+|(?:www\.)?(?:linkedin|github)\.com/[^\s|]+|[\w.+-]+@[\w.-]+\.\w+)"
+    for index, part in enumerate(re.split(pattern, line, flags=re.I)):
+        if not part:
+            continue
+        run = paragraph.add_run(part)
+        run.font.size = Pt(10)
+        if index % 2:
+            target = part
+            if not re.match("https?://", part, re.I):
+                target = ("mailto:" if "@" in part else "https://") + part
+            link = OxmlElement("w:hyperlink")
+            link.set(qn("r:id"), paragraph.part.relate_to(target, RT.HYPERLINK, is_external=True))
+            run.font.color.rgb = RGBColor.from_string("153B94")
+            run.underline = True
+            link.append(run._r)
+            paragraph._p.append(link)
+
+
+def _entry(document, line, kind, index):
+    title = kind in ("experience", "projects") and (
+        ("|" in line and len(line) < 165) or (kind == "experience" and index == 0 and not line.endswith("."))
+    )
+    if title:
+        paragraph = document.add_paragraph()
+        paragraph.paragraph_format.keep_with_next = True
+        paragraph.paragraph_format.space_before = Pt(4)
+        if kind == "projects":
+            shading = OxmlElement("w:shd")
+            shading.set(qn("w:fill"), "F1F1F1")
+            paragraph._p.get_or_add_pPr().insert_element_before(shading, "w:spacing")
+        else:
+            # A tab preserves the linear text flow while aligning a trailing date range.
+            dates = re.search(r"\s+((?:\w+\.? )?(?:\d{1,2}/)?(?:19|20)\d\d\s*[-–—]\s*"
+                              r"(?:(?:\w+\.? )?(?:\d{1,2}/)?(?:19|20)\d\d|present|atual|hoje))$", line, re.I)
+            if dates and len(line) < 88:
+                paragraph.paragraph_format.tab_stops.add_tab_stop(Cm(17.7), WD_TAB_ALIGNMENT.RIGHT)
+                line = line[:dates.start()] + "\t" + dates[1]
+        paragraph.add_run(line).bold = True
+    elif kind in ("projects", "experience", "activities"):
+        paragraph = document.add_paragraph()
+        paragraph.paragraph_format.left_indent = Cm(.38)
+        paragraph.paragraph_format.first_line_indent = Cm(-.38)
+        paragraph.add_run("•  " + line)
+    else:
+        document.add_paragraph(line)
+
+
 def ats_docx(draft: Draft) -> bytes:
     if not draft.name or not any(section.lines for section in draft.sections):
         raise UserError("Informe o nome e pelo menos uma seção do currículo.")
     document = Document()
     properties = document.core_properties
-    properties.author = draft.name
-    properties.title = draft.name
-    properties.last_modified_by = ""
-    properties.comments = ""
+    properties.author = properties.title = draft.name
+    properties.last_modified_by = properties.comments = ""
     section = document.sections[0]
     section.page_height, section.page_width = Cm(29.7), Cm(21)
-    section.top_margin = section.bottom_margin = Cm(2)
-    section.left_margin = section.right_margin = Cm(2.1)
+    section.top_margin = section.bottom_margin = Cm(1.35)
+    section.left_margin = section.right_margin = Cm(1.65)
     styles = document.styles
-    for name, size in [("Normal", 11), ("Title", 19), ("Heading 1", 13), ("List Bullet", 11)]:
+    for name, size in [("Normal", 10.5), ("Title", 16), ("Heading 1", 11)]:
         style = styles[name]
         style.font.name = "Arial"
         style.font.size = Pt(size)
-        style.font.color.rgb = RGBColor.from_string("161616")
-    styles["Normal"].paragraph_format.space_after = Pt(4)
-    styles["Normal"].paragraph_format.line_spacing = 1.12
-    styles["Heading 1"].paragraph_format.space_before = Pt(11)
-    styles["Heading 1"].paragraph_format.space_after = Pt(3)
-    styles["Heading 1"].font.bold = True
-    styles["Title"].paragraph_format.space_after = Pt(6)
+        style.font.color.rgb = RGBColor.from_string("151515")
+        style.font.bold = name != "Normal"
+        style.paragraph_format.space_after = Pt(3)
+        style.paragraph_format.space_before = Pt(9 if name == "Heading 1" else 0)
+        style.paragraph_format.line_spacing = 1.08
+        for node in style.element.xpath("./w:rPr/w:rFonts"):
+            for attr in ("asciiTheme", "hAnsiTheme"):
+                node.attrib.pop(qn("w:" + attr), None)
     for border in styles["Title"].element.xpath("./w:pPr/w:pBdr/w:bottom"):
         border.set(qn("w:val"), "nil")
-    document.add_paragraph(draft.name, "Title")
+    title = document.add_paragraph(draft.name, "Title")
+    title.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    title.paragraph_format.keep_with_next = True
     for line in draft.contact.splitlines():
         if line.strip():
-            document.add_paragraph(line.strip())
+            _contact(document, line.strip())
+    first = True
     for block in draft.sections:
-        if block.lines:
-            document.add_heading(block.heading, 1)
-            for line in block.lines:
-                document.add_paragraph(line)
+        if not block.lines:
+            continue
+        kind = group(block.heading)
+        if kind in ("summary", "objective"):
+            paragraph = document.add_paragraph()
+            paragraph.paragraph_format.space_before = Pt(8)
+            paragraph.add_run(block.heading.rstrip(":").upper() + ": ").bold = True
+            paragraph.add_run(" ".join(block.lines))
+        else:
+            paragraph = document.add_heading(block.heading.upper(), 1)
+            if kind == "skills":
+                document.add_paragraph(" | ".join(block.lines))
+            else:
+                for index, line in enumerate(block.lines):
+                    _entry(document, line, kind, index)
+        if first or kind in ("activities", "experience"):
+            _divider(paragraph)
+        first = False
     target = io.BytesIO()
     document.save(target)
     return target.getvalue()
@@ -181,14 +261,14 @@ def convert_pdf(blob: bytes) -> bytes:
 
 
 def verify_order(extracted: str, draft: Draft) -> list[str]:
-    text = compact(extracted).replace("\u00ad", "")
+    text = compact(extracted).replace("\u00ad", "").replace(" ", "")
     expected = [
         draft.name, *draft.contact.splitlines(),
         *(value for section in draft.sections if section.lines for value in [section.heading, *section.lines]),
     ]
     position, missing = 0, []
     for value in expected:
-        if search := compact(value):
+        if search := compact(value).replace(" ", ""):
             found = text.find(search, position)
             if found < 0:
                 missing.append(value)

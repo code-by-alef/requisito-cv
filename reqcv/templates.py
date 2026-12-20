@@ -11,7 +11,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .documents import XML, docx_entries, parse_xml
 from .errors import UserError
-from .schemas import Draft, compact
+from .schemas import Draft, group
 
 
 NS = {
@@ -27,15 +27,6 @@ TEXT_FIELDS = {"name", "contact", "summary", "experience", "education", "skills"
 FIELD_ALIAS = {"nome": "name", "contato": "contact", "foto": "photo", "resumo": "summary",
                "experiencia": "experience", "formacao": "education", "competencias": "skills",
                "projetos": "projects", "cursos": "courses", "idiomas": "languages"}
-SECTIONS = {
-    "summary": {"resumo profissional", "objetivo profissional", "professional summary"},
-    "experience": {"experiência profissional", "work experience"},
-    "education": {"formação acadêmica", "education"},
-    "skills": {"competências", "conhecimentos técnicos", "skills"},
-    "projects": {"projetos", "projects"},
-    "courses": {"cursos", "certificações", "cursos e certificações", "certifications"},
-    "languages": {"idiomas", "languages"},
-}
 
 
 def _xml(ns, local):
@@ -97,11 +88,9 @@ def template_info(blob: bytes) -> dict:
 
 def field_values(draft: Draft) -> dict:
     result = {"name": draft.name, "contact": draft.contact}
-    used = set().union(*SECTIONS.values())
-    for key, headings in SECTIONS.items():
-        result[key] = "\n".join(text for section in draft.sections if compact(section.heading) in headings
-                                for text in section.lines)
-    result["other"] = "\n".join(text for section in draft.sections if compact(section.heading) not in used
+    for key in TEXT_FIELDS - {"name", "contact", "body", "photo"}:
+        groups = {"summary": ("objective", "summary"), "other": ("activities", "other")}.get(key, (key,))
+        result[key] = "\n".join(text for section in draft.sections if group(section.heading) in groups
                                 for text in section.lines)
     result["body"] = "\n\n".join("\n".join([section.heading, *section.lines])
                                  for section in draft.sections if section.lines)
