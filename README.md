@@ -8,7 +8,7 @@ Compare seu currículo com uma vaga, confira a evidência por requisito e revise
 
 ### Executar no Windows
 
-1. Configure Python 3.10 ou superior. Na pasta extraída do ZIP, crie o ambiente e instale as dependências.
+1. Configure Python 3.11.5 ou superior (recomendado 3.12). Na pasta extraída do ZIP, crie o ambiente e instale as dependências.
    ```powershell
    python -m venv .venv
    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -46,7 +46,7 @@ Compare a résumé with a job posting, review evidence for each requirement and 
 
 ### Run on Windows
 
-1. Set up Python 3.10 or later. Run `python -m venv .venv` from the extracted ZIP and install dependencies with `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`.
+1. Set up Python 3.11.5 or later (3.12 recommended). Run `python -m venv .venv` from the extracted ZIP and install dependencies with `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`.
 2. Set up [local-only Ollama](https://docs.ollama.com/faq) on `127.0.0.1:11434` and pull `qwen3:4b`. Use `REQUISITOCV_MODEL` to select another locally available model.
 3. Install or configure local LibreOffice for PDF and visual DOCX previews. Set `REQUISITOCV_OFFICE` to its executable when it is outside the default Windows installation path.
 4. Open `RequisitoCV.bat`. Press `Ctrl+C` in the terminal to stop the app.
