@@ -131,9 +131,15 @@ def _contact(document, line):
             paragraph._p.append(link)
 
 
+MONTH = r"(?:(?:jan|fev|feb|mar|abr|apr|mai|may|jun|jul|ago|aug|set|sep|out|oct|nov|dez|dec)\w*\.? |(?:0?[1-9]|1[0-2])/)?"
+DATE = MONTH + r"(?:19|20)\d\d"
+DATE_RANGE = re.compile(rf"\s+({DATE}\s*[-–—]\s*(?:{DATE}|present|atual|hoje))$", re.I)
+
+
 def _entry(document, line, kind, index):
+    dates = DATE_RANGE.search(line) if kind == "experience" else None
     title = kind in ("experience", "projects") and (
-        ("|" in line and len(line) < 165) or (kind == "experience" and index == 0 and not line.endswith("."))
+        dates or ("|" in line and len(line) < 165) or (kind == "experience" and index == 0 and not line.endswith("."))
     )
     if title:
         paragraph = document.add_paragraph()
@@ -143,13 +149,10 @@ def _entry(document, line, kind, index):
             shading = OxmlElement("w:shd")
             shading.set(qn("w:fill"), "F1F1F1")
             paragraph._p.get_or_add_pPr().insert_element_before(shading, "w:spacing")
-        else:
+        elif dates:
             # A tab preserves the linear text flow while aligning a trailing date range.
-            dates = re.search(r"\s+((?:\w+\.? )?(?:\d{1,2}/)?(?:19|20)\d\d\s*[-–—]\s*"
-                              r"(?:(?:\w+\.? )?(?:\d{1,2}/)?(?:19|20)\d\d|present|atual|hoje))$", line, re.I)
-            if dates and len(line) < 88:
-                paragraph.paragraph_format.tab_stops.add_tab_stop(Cm(17.7), WD_TAB_ALIGNMENT.RIGHT)
-                line = line[:dates.start()] + "\t" + dates[1]
+            paragraph.paragraph_format.tab_stops.add_tab_stop(Cm(17.7), WD_TAB_ALIGNMENT.RIGHT)
+            line = line[:dates.start()] + "\t" + dates[1]
         paragraph.add_run(line).bold = True
     elif kind in ("projects", "experience", "activities"):
         paragraph = document.add_paragraph()
