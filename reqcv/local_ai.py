@@ -7,8 +7,9 @@ import httpx
 from pydantic import Field, ValidationError
 
 from .errors import UserError
+from .tailoring import tailor
 from .posting import Criterion, parse_posting
-from .schemas import (AdaptRequest, Analysis, Finding, Inputs, Rewrite, Section, StrictModel,
+from .schemas import (AdaptRequest, Analysis, Finding, Inputs, Rewrite, StrictModel,
                       compact, group, source_draft)
 
 
@@ -122,6 +123,10 @@ def _assess(criterion, status, section, quote):
             r"\b(?:sem disponibilidade|indisponível|não posso trabalhar|not available|cannot work)\b"
             r"[^.;]{0,32}\b(?:noturn[oa]|noite|night|evening)\b", cited):
         return "conflict", "A vaga pede trabalho à noite e o currículo informa indisponibilidade nesse período."
+    if re.search(r"\b(?:evaluate|review|avaliar|revisar)\b.*\b(?:code|código)\b", text) and status != "conflict":
+        if not (re.search(r"review|evaluat|assess|revis|avalia|inspe[cç]", cited)
+                and re.search(r"\b(?:code|código|pull requests?|PRs?)\b", cited, re.I)):
+            return "uncertain", "Desenvolver software não comprova revisão de código. Se já revisou código, indique o problema, o diagnóstico e a correção."
     if PROFESSIONAL.search(text) and re.search(r"experience|experiência|vivência", text):
         if status != "conflict" and (not quote or section == "projects" or (section != "experience"
                                       and not WORK.search(cited)) or PROJECT.search(cited)):
@@ -147,9 +152,6 @@ def _assess(criterion, status, section, quote):
         if re.search(r"\b(?:never|sem experiência|não (?:tenho|possuo|sei)|no experience|no availability|"
                      r"not available|interesse em|interested in|aspiring|seeking my first)\b", cited):
             return "uncertain", "Interesse ou intenção não demonstram que o requisito já foi atendido."
-        if re.search(r"\b(?:evaluate|review|avaliar|revisar)\b.*\b(?:code|código)\b", text) and not re.search(
-                r"review|evaluat|assess|revis|avalia|inspe[cç]", cited):
-            return "uncertain", "Se já revisou código, descreva o que avaliou, o erro identificado e como foi resolvido."
         return "matched", "A IA identificou uma correspondência no trecho citado. Confira se o contexto e o nível exigido coincidem."
     if quote:
         return "uncertain", "O trecho cobre parte do pedido. Se tiver um exemplo completo, descreva sua contribuição e o resultado."
@@ -204,46 +206,36 @@ Não confunda ferramenta genérica com produto específico. Confira negações e
 
 def _safe_rewrite(source, replacement):
     original, text = compact(source), compact(replacement)
-    if text == original or "\n" in replacement or len(text) > len(original) * 1.55:
+    if text.rstrip(".") == original.rstrip(".") or "\n" in replacement or len(text) > len(original) * 1.55:
         return False
     for pattern in (NAMED_TOOLS, re.compile(r"\d+(?:[.,]\d+)*%?"),
                     re.compile(r"\b(?:senior|sênior|lead|manager|gerente|lider\w*|certifi\w*|profissional|professional)\b")):
         if sorted(pattern.findall(text)) != sorted(pattern.findall(original)):
             return False
-    if bool(NEGATIVE.search(original)) != bool(NEGATIVE.search(text)):
+    if sorted(NEGATIVE.findall(original)) != sorted(NEGATIVE.findall(text)):
         return False
     # Reject unrelated boilerplate, newly introduced acronyms and unsupported technology names.
     if set(re.findall(r"\b[A-Z]{2,}\b", replacement)) - set(re.findall(r"\b[A-Z]{2,}\b", source)):
         return False
+    limits = r"\b(?:collaborated|contributed|helped|assisted|supported|team|equipe|ajudei|colaborei|contribuí|apoiei)\b"
+    if re.search(limits, original) and not re.search(limits, text):
+        return False
+    # Do not upgrade mixed participation to ownership or turn development into code review.
+    for claim in (r"\b(?:led|managed|owned|dirigi|gerenciei)\b",
+                  r"\b(?:review\w*|revis\w*|evaluat\w*|avalia\w*)\b",
+                  r"\b(?:paid|remunerad\w*|hired|contratad\w*)\b"):
+        if re.search(claim, text) and not re.search(claim, original):
+            return False
     terms = set(re.findall(r"\w{4,}", original))
     return bool(terms) and len(terms & set(re.findall(r"\w{4,}", text))) >= max(1, len(terms) * .4)
 
 
 def prepare_draft(request: AdaptRequest):
-    draft = source_draft(request.resume)
-    posting = parse_posting(request.job)
-    role = posting.role
-    needs = compact(" ".join(c.text for c in posting.criteria))
-    for block in draft.sections:
-        if group(block.heading) != "skills":
-            continue
-        for i, line in enumerate(block.lines):
-            # Reorder only short, independent skill labels. Never detach bullets from employers.
-            parts = [s.strip() for s in line.split("|")]
-            if len(parts) > 1 and all(0 < len(s.split()) <= 4 for s in parts):
-                parts.sort(key=lambda s: not re.search(r"(?<!\w)" + re.escape(compact(s)) + r"(?!\w)", needs))
-                block.lines[i] = " | ".join(parts)
-    if role and len(draft.sections) < 18 and not any(group(b.heading) == "objective" for b in draft.sections):
-        english = any(b.heading in ("Summary", "Skills", "Education", "Work Experience", "Projects",
-                                    "Relevant Courses", "Languages") for b in draft.sections)
-        draft.sections.insert(0, Section(heading="Objective" if english else "Objetivo", lines=[role]))
-    return draft
+    return tailor(request)[0]
 
 
 def adapt(request: AdaptRequest):
-    draft = prepare_draft(request)
-    matches = request.analysis.findings if request.analysis else []
-    evidence = [compact(item.resume_quote) for item in matches if item.status == "matched" and item.resume_quote]
+    draft, _, focus = tailor(request)
     lines = [(section_index, line_index, line)
              for section_index, section in enumerate(draft.sections)
              for line_index, line in enumerate(section.lines)]
@@ -257,21 +249,21 @@ def adapt(request: AdaptRequest):
 
     def rank(i):
         section = group(draft.sections[lines[i-1][0]].heading)
-        return (not any(q in compact(eligible[i]) for q in evidence), section == "summary", len(eligible[i]))
+        return (-focus.score(eligible[i]), section != "summary", i)
 
     selected = sorted(eligible, key=rank)[:4]
-    posting = parse_posting(request.job)
+    posting = focus.posting
     english = any(block.heading in ("Summary", "Objective", "Projects", "Work Experience") for block in draft.sections)
     instruction = ("""
 Rewrite ONE relevant line in ENGLISH for the target role. Change the clause order or use a stronger
-active verb. Do not copy verbatim. Keep the same facts, names, tools, scope and numbers.
+active verb. Use focus only to pick a source, never as evidence. Do not copy verbatim. Keep the same facts, names, tools, scope and numbers.
 source_id is the original line ID. replacement MUST stay in English."""
                    if english else """
 Reformule UMA linha relevante em português. Inverta a ordem das orações ou comece pelo resultado.
-Mude a redação. Preserve autoria, nomes, ferramentas, números e fatos da própria linha.
+Use a vaga só para selecionar o trecho. Preserve autoria, nomes, ferramentas, números e fatos da própria linha.
 source_id é o ID da linha, replacement é a nova frase.""")
     result = _ask(Rewrite, instruction, {
-        "role": posting.role, "focus": [item.requirement for item in matches if item.status == "matched"][:4],
+        "role": posting.role, "focus": [c.text for c in posting.criteria[:4]],
         "lines": [{"id": i, "text": eligible[i]} for i in selected],
     }, 320)
     accepted, seen = [], set()

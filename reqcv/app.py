@@ -12,6 +12,7 @@ from .documents import (DOCX_MIME, ats_docx, convert_documents, convert_pdf, off
                         read_docx, read_resume, verify_order)
 from .errors import UserError
 from .posting import parse_posting
+from .tailoring import tailor
 from .schemas import AdaptRequest, Draft, ExportRequest, Inputs, Vacancy, compact
 from .templates import example_template, field_values, fill_template, template_info
 from .vacancies import PROFILES, import_vacancy
@@ -131,7 +132,8 @@ def prepare(inputs: Inputs):
 
 @app.post("/api/draft")
 def draft(inputs: AdaptRequest):
-    return local_ai.prepare_draft(inputs)
+    result, changes, _ = tailor(inputs)
+    return {**result.model_dump(), "changes": changes}
 
 
 @app.post("/api/adapt")

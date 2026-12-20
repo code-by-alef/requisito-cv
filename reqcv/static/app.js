@@ -136,6 +136,7 @@ function sourceChanged() {
     $(id).replaceChildren();
   }
   $("editor").replaceChildren();
+  $("changes").replaceChildren();
   $("suggestions").replaceChildren();
   $("candidate").value = "";
   $("contact").value = "";
@@ -455,7 +456,47 @@ function renderDraft(draft) {
   $("editor").replaceChildren();
   applyProfile();
   renderQuestions(draft);
-  return draft.sections.map(item => renderSection(item.heading, item.lines));
+  const areas = draft.sections.map(item => renderSection(item.heading, item.lines));
+  const labels = {
+    objective: "Cargo da vaga incluído como objetivo",
+    summary: "Resumo focado nas atividades que você realizou",
+    skills: "Habilidades citadas na vaga em primeiro lugar",
+    projects: "Projetos relacionados à vaga em primeiro lugar",
+  };
+  const panel = $("changes");
+  panel.hidden = !draft.changes?.length;
+  panel.replaceChildren(element("h3", "", "Ajustes para esta vaga"));
+  for (const change of draft.changes || []) {
+    const area = areas[change.section];
+    const current = area.value;
+    const row = element("div", "change");
+    const button = element("button", "button outline small", "Desfazer");
+    button.type = "button";
+    const title = element("span", "", labels[change.kind]);
+    button.addEventListener("click", () => {
+      if (!area.isConnected || area.value !== current) {
+        notify("Você já modificou esta seção. Confira o texto original antes de editar.", "error", true);
+        return;
+      }
+      if (change.original.length) area.value = change.original.join("\n");
+      else area.closest(".editor-section").remove();
+      resetPreview();
+      row.remove();
+      if (!panel.querySelector(".change")) panel.hidden = true;
+    });
+    row.append(title, button);
+    if (change.original.length) {
+      const before = element("details");
+      before.append(element("summary", "", "Ver original"), element("p", "", change.original.join("\n")));
+      row.append(before);
+    }
+    panel.append(row);
+    area.closest(".editor-section").querySelector("button").addEventListener("click", () => {
+      row.remove();
+      if (!panel.querySelector(".change")) panel.hidden = true;
+    });
+  }
+  return areas;
 }
 
 function showSuggestions(data, areas) {
@@ -484,7 +525,7 @@ function showSuggestions(data, areas) {
     ignore.addEventListener("click", () => card.remove());
     target.append(card);
   }
-  if (!data.suggestions.length) target.append(element("p", "field-note", "A IA deixou o texto original para sua revisão."));
+  if (!data.suggestions.length) target.append(element("p", "field-note", "Nenhuma reformulação adicional passou pela verificação dos fatos. Revise o rascunho abaixo."));
 }
 
 async function suggest(data, areas, current) {

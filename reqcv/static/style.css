@@ -117,6 +117,11 @@ footer{display:flex;justify-content:space-between;gap:10px;max-width:1212px;padd
 #job-source:has(+ #manual:not([hidden])){color:var(--warn)}
 #suggestions{font-size:.9rem;margin-bottom:16px;color:var(--quiet)}
 #suggestions:empty{display:none}
+#changes{padding:14px;background:var(--base);border-radius:10px;margin-bottom:16px}
+.change{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 12px;font-size:.9rem;padding:7px 0;border-top:1px solid var(--line)}
+.change details{grid-column:1/-1;color:var(--quiet);font-size:.84rem;overflow-wrap:anywhere}
+.change summary{cursor:pointer;color:var(--accent)}
+.change p{white-space:pre-wrap}
 #suggestions h3{color:var(--ink)}
 #suggestions span,#elapsed{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:700}
 .progress{margin-top:18px}
