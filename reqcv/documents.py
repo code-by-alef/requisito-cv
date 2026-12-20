@@ -8,6 +8,7 @@ import tempfile
 from zipfile import BadZipFile, ZipFile
 
 from docx import Document
+from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 from lxml import etree
 from pypdf import PdfReader
@@ -120,6 +121,8 @@ def ats_docx(draft: Draft) -> bytes:
     styles["Heading 1"].paragraph_format.space_after = Pt(3)
     styles["Heading 1"].font.bold = True
     styles["Title"].paragraph_format.space_after = Pt(6)
+    for border in styles["Title"].element.xpath("./w:pPr/w:pBdr/w:bottom"):
+        border.set(qn("w:val"), "nil")
     document.add_paragraph(draft.name, "Title")
     for line in draft.contact.splitlines():
         if line.strip():

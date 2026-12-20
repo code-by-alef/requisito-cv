@@ -64,8 +64,13 @@ class ComparisonTests(unittest.TestCase):
 
 class DocumentTests(unittest.TestCase):
     def test_ats_docx_reading_order(self):
+        from reqcv.documents import docx_entries, parse_xml
+        from reqcv.templates import NS
+
         docx = ats_docx(DRAFT)
         self.assertEqual(verify_order(read_docx(docx), DRAFT), [])
+        styles = parse_xml(docx_entries(docx)["word/styles.xml"])
+        self.assertEqual(styles.xpath("//w:style[@w:styleId='Title']/w:pPr/w:pBdr/w:bottom/@w:val", namespaces=NS), ["nil"])
 
     @unittest.skipUnless(office_path(), "LibreOffice não configurado")
     def test_ats_pdf_reextracts_and_custom_render_keeps_text(self):
