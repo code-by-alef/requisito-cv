@@ -1,6 +1,9 @@
 import unittest
 
-from reqcv.local_ai import _safe_rewrite
+from unittest.mock import patch
+
+from reqcv.local_ai import Choice, Decisions, _safe_rewrite, analyze
+from reqcv.schemas import Inputs
 from reqcv.schemas import AdaptRequest
 from reqcv.tailoring import tailor
 
@@ -30,7 +33,7 @@ Added a date filter."""
         job = "Tradutor\nRequisitos\nEspanhol\nRevisão\nAlemão."
         cv = "Júlia Lima\nResumo\nBusco uma oportunidade. Traduzi manuais de manutenção de motores.\nHabilidades\nDesign, Espanhol"
         draft, changes, _ = tailor(AdaptRequest(job=job, resume=cv))
-        self.assertEqual(draft.sections[1].lines, ["Traduzi manuais de manutenção de motores."])
+        self.assertEqual(draft.sections[1].lines, ["Tenho habilidades em Espanhol. Traduzi manuais de manutenção de motores."])
         self.assertEqual(draft.sections[2].lines, ["Espanhol, Design"])
         self.assertNotIn("Alemão", draft.model_dump_json())
         self.assertEqual(changes[2]["original"], ["Design, Espanhol"])
@@ -54,3 +57,46 @@ Digitized the files."""
         self.assertFalse(_safe_rewrite("I wrote code for the calendar.", "I reviewed code for the calendar."))
         self.assertFalse(_safe_rewrite("Built a calendar for customers.", "Led a calendar for customers."))
         self.assertTrue(_safe_rewrite("I helped validate customer records.", "Helped validate customer records."))
+
+
+class CrossRoleTests(unittest.TestCase):
+    def compare(self, requirement, cv):
+        choices = Decisions(choices=[Choice(job=1, cv=1, kind="required", status="matched")])
+        with patch("reqcv.local_ai._ask", return_value=choices):
+            return analyze(Inputs(job="Requisitos\n" + requirement, resume="Alex Lima\n" + cv)).findings[0]
+
+    def test_an_unrelated_quote_does_not_hide_an_explicit_shift_conflict(self):
+        result = self.compare("Disponibilidade no período noturno.",
+                              "Resumo\nOrganizei os pedidos.\nExperiência\nSem disponibilidade à noite.")
+        self.assertEqual(result.status, "conflict")
+        self.assertIn("noite", result.resume_quote)
+        result = self.compare("Disponibilidade no período noturno.", "Educação\nCurso noturno.")
+        self.assertEqual(result.status, "uncertain")
+
+    def test_exact_skills_and_generic_tools_remain_distinct(self):
+        cv = "Resumo\nParticipei de uma feira.\nHabilidades\nExcel, organização e comunicação."
+        self.assertEqual(self.compare("Conhecimento de Excel.", cv).status, "matched")
+        self.assertEqual(self.compare("Excel avançado.", cv).status, "uncertain")
+        self.assertEqual(self.compare("Atendimento ao público.", cv).status, "uncertain")
+        self.assertEqual(self.compare("Operação de caixa.", cv).status, "uncertain")
+        self.assertEqual(self.compare("Conferência de documentos.", cv).status, "uncertain")
+        self.assertEqual(self.compare("Operação de caixa.", "Experiência\nOperei o caixa e recebi pagamentos.").status, "matched")
+
+    def test_language_level_cannot_come_from_another_language(self):
+        cv = "Languages\nNative French | Basic English"
+        self.assertEqual(self.compare("Fluent English.", cv).status, "uncertain")
+        self.assertEqual(self.compare("Fluent French.", cv).status, "matched")
+
+    def test_same_resume_suggests_different_emphasis_without_inventing_a_job(self):
+        cv = ("Ariel Dias\nResumo\nBusco uma oportunidade. Tenho interesse em arte. "
+              "Participei da organização de uma feira de livros.\nHabilidades\nComunicação, organização e Excel.")
+        for role, skill in [("Atendente", "comunicação"), ("Auxiliar de compras", "Excel"), ("Aprendiz", "organização")]:
+            request = AdaptRequest(job=role + "\nRequisitos\n" + skill + ".\nDesejável: Italiano.", resume=cv)
+            draft, changes, _ = tailor(request)
+            self.assertEqual(draft.sections[0].lines, [role])
+            summary = draft.sections[1].lines[0]
+            self.assertIn(skill.lower(), summary.lower().split(".")[0])
+            self.assertNotIn("Italiano", summary)
+            self.assertNotIn("interesse em arte", summary)
+            self.assertIn("interesse em arte", changes[1]["original"][0])
+            self.assertNotIn("Experiências anteriores", draft.model_dump_json())

@@ -10,7 +10,7 @@ GOAL = re.compile(r"^(?:I (?:am seeking|am looking for|seek|want to|aim to)|I['�
 QUALIFIER = re.compile(r"\b(?:only|without|not|never|no experience|sem|não|nunca|somente|apenas)\b|\d", re.I)
 SENTENCES = re.compile(r"(?<=[.!?])\s+(?=[A-ZÀ-Ú])")
 STOP = set("with from this your ability experience professional required skills conhecimento experiência "
-           "profissional para como vaga trabalho desejável obrigatório".split())
+           "profissional para como vaga trabalho desejável obrigatório and the dos das com uma".split())
 # Related activities can rank examples. They never count as a match in the assessment.
 REVIEW = re.compile(r"\b(?:code|coding|código|programação)\b", re.I)
 CHECK = re.compile(r"\b(?:test\w*|validat\w*|valid[aeio]\w*|verific\w*|debug\w*|corrig\w*|correct\w*|"
@@ -21,6 +21,23 @@ def _terms(text):
     return set(re.findall(r"[\w+#]{3,}", compact(text))) - STOP
 
 
+def skill_label(requirement):
+    """Accept only a short, unqualified skill phrase, never a numeric or availability requirement."""
+    value = re.sub(r"^(?:conhecimentos? (?:em|de)|habilidade (?:com|em)|knowledge of|skills in)\s+",
+                   "", requirement.strip(" .:;"), flags=re.I)
+    if (not 1 <= len(value.split()) <= 4 or re.search(
+            r"\d|\b(?:dispon\w*|availab\w*|resid\w*|experi\w+|moradia|nível|degree|formação|completo|"
+            r"advanced|proficien\w*|flu\w*|avançad\w*|obrigatório|certif\w*|idade|age|must|ensino)\b", value, re.I)):
+        return ""
+    return value
+
+
+def mentions(label, line):
+    if not label or re.search(r"\b(?:sem|não|nunca|nenhum|not|without|never|no experience|learning|aprendendo)\b", line, re.I):
+        return None
+    return re.search(r"(?<![\w+#])" + re.escape(label) + r"(?![\w+#])", line, re.I)
+
+
 class Focus:
     def __init__(self, request):
         self.posting = parse_posting(request.job)
@@ -28,10 +45,23 @@ class Focus:
         self.terms = _terms(target)
         self.code = REVIEW.search(target)
         self.evidence = []
+        self.skills = []
         if request.analysis:
             for item in request.analysis.findings:
                 if item.status == "matched" and item.resume_quote and compact(item.job_quote) in compact(request.job):
                     self.evidence.append(compact(item.resume_quote))
+
+    def select_skills(self, draft):
+        lines = [line for section in draft.sections if group(section.heading) == "skills" for line in section.lines]
+        for item in sorted(self.posting.criteria, key=lambda c: c.kind != "required"):
+            label = skill_label(item.text)
+            for line in lines:
+                hit = mentions(label, line)
+                if hit and hit[0] not in self.skills:
+                    self.skills.append(hit[0])
+                    break
+            if len(self.skills) == 3:
+                break
 
     def score(self, text):
         value = compact(text)
@@ -65,10 +95,13 @@ def _skills(lines, focus):
                                   and not QUALIFIER.search(s) for s in parts):
             line = delimiter.join(sorted(parts, key=lambda part: -focus.score(part)))
         result.append(line)
+    if focus.skills and all(line.endswith(".") for line in result):
+        # Sentences such as "Knowledge of X. Projects using Y." stay intact.
+        return sorted(result, key=lambda line: -sum(bool(mentions(label, line)) for label in focus.skills))
     return result
 
 
-def _summary(lines, focus):
+def _summary(lines, focus, english):
     if not lines or not focus.posting.role:
         return lines
     parts = SENTENCES.split(lines[0])
@@ -76,32 +109,48 @@ def _summary(lines, focus):
         return lines
     # A separate objective already identifies the target. Lead with the applicant's own
     # complete factual sentences and retain the original in the editor's undo control.
-    rest = [s for s in [" ".join(parts[1:]), *lines[1:]] if s]
-    if not rest or GOAL.search(rest[0]) or len(rest[0].split()) < 5:
+    rest = parts[1:] + lines[1:]
+    if len(rest) > 1 and re.match(r"^(?:Tenho interesse em|I am interested in)\b", rest[0], re.I) and not QUALIFIER.search(rest[0]):
+        rest = rest[1:]
+    if rest and (GOAL.search(rest[0]) or len(rest[0].split()) < 5):
         return lines
-    if re.match(r"^(?:This|It|These|Essa|Isso|Esse|Para isso)\b", rest[0], re.I):
+    if rest and re.match(r"^(?:This|It|These|Essa|Isso|Esse|Para isso)\b", rest[0], re.I):
         return lines
-    return rest
+    labels = [word.lower() if compact(word) in {"comunicação", "organização", "trabalho em equipe",
+                                               "teamwork", "communication", "organization", "data validation"}
+              else word for word in focus.skills]
+    if labels:
+        connector = " and " if english else " e "
+        listed = ", ".join(labels[:-1]) + connector + labels[-1] if len(labels) > 1 else labels[0]
+        rest.insert(0, ("My skills include " if english else "Tenho habilidades em ") + listed + ".")
+    result = " ".join(rest)
+    return [result] if result and len(result) <= 1200 else lines
 
 
 def tailor(request: AdaptRequest):
     draft = source_draft(request.resume)
     focus = Focus(request)
+    focus.select_skills(draft)
     role = focus.posting.role
     changes = []
+    english = any(b.heading in ("Summary", "Skills", "Education", "Work Experience", "Projects",
+                                "Relevant Courses", "Languages") for b in draft.sections)
     if role and len(draft.sections) < 18 and not any(group(b.heading) == "objective" for b in draft.sections):
-        english = any(b.heading in ("Summary", "Skills", "Education", "Work Experience", "Projects",
-                                    "Relevant Courses", "Languages") for b in draft.sections)
         draft.sections.insert(0, Section(heading="Objective" if english else "Objetivo", lines=[role]))
         changes.append({"section": 0, "kind": "objective", "original": []})
     for index, block in enumerate(draft.sections):
         kind = group(block.heading)
         if kind == "summary" and not any(group(b.heading) == "objective" for b in draft.sections):
             continue
-        operation = {"projects": _projects, "skills": _skills, "summary": _summary}.get(kind)
-        if operation:
-            revised = operation(block.lines, focus)
-            if revised != block.lines:
-                changes.append({"section": index, "kind": kind, "original": block.lines})
-                block.lines = revised
+        if kind == "summary":
+            revised = _summary(block.lines, focus, english)
+        elif kind == "projects":
+            revised = _projects(block.lines, focus)
+        elif kind == "skills":
+            revised = _skills(block.lines, focus)
+        else:
+            continue
+        if revised != block.lines:
+            changes.append({"section": index, "kind": kind, "original": block.lines})
+            block.lines = revised
     return draft, changes, focus

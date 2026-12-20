@@ -7,7 +7,7 @@ import httpx
 from pydantic import Field, ValidationError
 
 from .errors import UserError
-from .tailoring import tailor
+from .tailoring import mentions, skill_label, tailor
 from .posting import Criterion, parse_posting
 from .schemas import (AdaptRequest, Analysis, Finding, Inputs, Rewrite, StrictModel,
                       compact, group, source_draft)
@@ -96,6 +96,54 @@ HOURS = re.compile(r"\b(\d+(?:[.,]\d+)?)\s*(?:hours?|hrs?|horas?|h)\s*(?:per wee
 BRAZIL = re.compile(r"\b(?:brasil|brazil)\b", re.I)
 LOCATION = re.compile(r"resid\w*|mor[ae]\w*|live in|based in|domicílio", re.I)
 PROJECT = re.compile(r"\b(?:academic|personal|student|pessoal|acadêmic\w*|estudantil)\b", re.I)
+SHIFTS = (
+    r"\b(?:noturn[oa]|noite|night|evening)s?\b",
+    r"\b(?:matutino|manhã|morning)s?\b",
+    r"\b(?:vespertino|tarde|afternoon)s?\b",
+    r"\b(?:fins? de semana|final de semana|fim de semana|weekends?|sábados? e domingos?)\b",
+)
+UNAVAILABLE = re.compile(r"\b(?:sem disponibilidade|indisponível|não posso trabalhar|not available|cannot work|unavailable)\b", re.I)
+# A related project is not proof of doing the named task. Accept synonymous descriptions
+# of the activity in either language, but not a generic mention of skills or software.
+ACTIVITIES = [
+    (r"\b(?:opera\w* (?:o |de )?caixa|abertura (?:e fechamento )?de caixa|cash register|cashier)\b",
+     r"\b(?:caixa|pdv|receb\w* pagamentos|cashier|cash register|point of sale|processed payments)\b",
+     "Para confirmar operação de caixa, descreva uma atividade real com caixa ou recebimento de pagamentos."),
+    (r"\b(?:documentos|documentação|documents|paperwork)\b",
+     r"\b(?:document\w*|notas fiscais|contratos|formulários|cadastros|invoices|forms|paperwork|contracts)\b",
+     "Se você conferiu documentos, indique quais eram e como verificava as informações."),
+    (r"\b(?:faturamento|invoicing|billing)\b", r"\b(?:fatur\w*|notas fiscais|invoic\w*|billing)\b",
+     "Para confirmar faturamento, indique a tarefa executada e o documento emitido ou conferido."),
+    (r"\b(?:forklift|empilhadeira)\b", r"\b(?:forklift|empilhadeira)\b",
+     "O trecho não confirma a operação do equipamento exigido."),
+]
+
+
+def _specific_evidence(text, rows, selected):
+    """A model-selected line may miss an explicit skill or a conflicting shift elsewhere."""
+    label = skill_label(text)
+    for section, quote in rows:
+        if section == "skills" and mentions(label, quote):
+            return section, quote, "matched"
+    if re.search(r"dispon|availab|turno|shift", text, re.I):
+        for shift in SHIFTS:
+            if not re.search(shift, text, re.I):
+                continue
+            supported = []
+            for section, quote in rows:
+                if section in ("education", "courses", "projects"):
+                    continue
+                for sentence in re.split(r"[.;!?]\s*", quote):
+                    if not re.search(shift, sentence, re.I):
+                        continue
+                    if UNAVAILABLE.search(sentence):
+                        return section, sentence, "conflict"
+                    if re.search(r"disponibilidade|disponível|availab|can work|posso trabalhar", sentence, re.I):
+                        supported.append((section, sentence, "matched"))
+            if supported and sum(bool(re.search(s, text, re.I)) for s in SHIFTS) == 1 and not HOURS.search(text):
+                return supported[0]
+            return "", "", "uncertain"
+    return selected
 
 
 def _evidence(resume):
@@ -119,6 +167,23 @@ def _evidence(resume):
 
 def _assess(criterion, status, section, quote):
     text, cited = compact(criterion.text), compact(quote)
+    if status == "matched":
+        for requirement, evidence, message in ACTIVITIES:
+            if re.search(requirement, text) and not re.search(evidence, cited):
+                return "uncertain", message
+    if status == "matched" and re.search(r"\b(?:avançad[oa]|advanced|fluent|fluente)\b", text):
+        # "Native Portuguese | Basic English" must not imply native English.
+        level_lines = re.split(r"[|;,]|\.\s", cited)
+        terms = set(re.findall(r"\b\w{3,}\b", text)) - {
+            "advanced", "avançado", "avançada", "fluent", "fluente", "nível", "level", "com", "and"}
+        if not any(re.search(r"\b(?:avançad[oa]|advanced|fluent|fluente|native|nativo|c1|c2)\b", part)
+                   and terms.intersection(re.findall(r"\b\w{3,}\b", part)) for part in level_lines):
+            return "uncertain", "O trecho não confirma o nível solicitado. Confira sua proficiência antes de incluí-la."
+    if status == "matched" and re.search(r"ensino médio|high school", text) and not re.search(r"ensino médio|high school", cited):
+        return "uncertain", "Confira a escolaridade e o status de conclusão exigidos pela vaga."
+    if status == "matched" and re.search(r"atendimento (?:ao|a)|customer (?:service|support)", text):
+        if not re.search(r"atendi|atend[ei]|cliente|público|balcão|customer|client|recepcion", cited):
+            return "uncertain", "Comunicação e trabalho em equipe ajudam no atendimento. Confirme se já atendeu clientes diretamente."
     if re.search(r"\b(noturn[oa]|noite|night|evening)\b", text) and re.search(
             r"\b(?:sem disponibilidade|indisponível|não posso trabalhar|not available|cannot work)\b"
             r"[^.;]{0,32}\b(?:noturn[oa]|noite|night|evening)\b", cited):
@@ -141,7 +206,7 @@ def _assess(criterion, status, section, quote):
         if not BRAZIL.search(cited) or not (section == "contact" or LOCATION.search(cited)):
             return "uncertain", "Confira se o local de residência atual está explícito no contato."
     if status == "conflict":
-        if re.search(r"\b(no (?:experience|availability)|not|never|only|cannot|unable|without|não|nunca|apenas|somente|sem|indisponível|máximo|at most)\b", cited):
+        if UNAVAILABLE.search(cited) or re.search(r"\b(no (?:experience|availability)|not|never|only|cannot|unable|without|não|nunca|apenas|somente|sem|indisponível|máximo|at most)\b", cited):
             return status, "O trecho indica uma restrição incompatível com a vaga. Confira se a informação ainda está atualizada."
         status = "uncertain"
     if status == "matched" and quote:
@@ -188,6 +253,7 @@ Não confunda ferramenta genérica com produto específico. Confira negações e
         if choice and 1 <= choice.cv <= len(rows):
             section, quote = rows[choice.cv - 1]
         proposed = choice.status if choice else "uncertain"
+        section, quote, proposed = _specific_evidence(criterion.text, rows, (section, quote, proposed))
         if re.fullmatch(r"(?:(?:current )?residence in|residência (?:atual )?no|residir no|morar no) bra[sz]il[.!]?",
                         criterion.text, re.I):
             locations = [line for group_name, line in rows if group_name == "contact"
