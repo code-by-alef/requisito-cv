@@ -6,6 +6,7 @@ from typing import Literal
 import httpx
 from pydantic import Field, ValidationError
 
+from .coaching import requested_topics, unconfirmed_skill
 from .errors import UserError
 from .tailoring import mentions, skill_label, tailor
 from .posting import Criterion, parse_posting
@@ -168,6 +169,8 @@ def _evidence(resume):
 def _assess(criterion, status, section, quote):
     text, cited = compact(criterion.text), compact(quote)
     if status == "matched":
+        if prompt := unconfirmed_skill(text, cited):
+            return "uncertain", "O trecho pode ajudar a lembrar um exemplo. " + prompt
         for requirement, evidence, message in ACTIVITIES:
             if re.search(requirement, text) and not re.search(evidence, cited):
                 return "uncertain", message
@@ -273,6 +276,8 @@ Não confunda ferramenta genérica com produto específico. Confira negações e
 def _safe_rewrite(source, replacement):
     original, text = compact(source), compact(replacement)
     if text.rstrip(".") == original.rstrip(".") or "\n" in replacement or len(text) > len(original) * 1.55:
+        return False
+    if set(requested_topics(text)) - set(requested_topics(original)):
         return False
     for pattern in (NAMED_TOOLS, re.compile(r"\d+(?:[.,]\d+)*%?"),
                     re.compile(r"\b(?:senior|sênior|lead|manager|gerente|lider\w*|certifi\w*|profissional|professional)\b")):

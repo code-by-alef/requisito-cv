@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from . import local_ai
+from .coaching import coaching
 from .documents import (DOCX_MIME, ats_docx, convert_documents, convert_pdf, office_path, pdf_text,
                         read_docx, read_resume, verify_order)
 from .errors import UserError
@@ -133,7 +134,7 @@ def prepare(inputs: Inputs):
 @app.post("/api/draft")
 def draft(inputs: AdaptRequest):
     result, changes, _ = tailor(inputs)
-    return {**result.model_dump(), "changes": changes}
+    return {**result.model_dump(), "changes": changes, "coaching": coaching(inputs, result)}
 
 
 @app.post("/api/adapt")

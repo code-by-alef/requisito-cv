@@ -35,3 +35,37 @@ Ensino médio completo.
 A pessoa descreve conferência de documentos, informa uma restrição de turno e não menciona Excel. A adaptação deve preservar a restrição e manter a ferramenta fora do currículo até que haja confirmação.
 
 The résumé describes document checks, limits shift availability and does not mention Excel. Verify that the draft preserves the scheduling limitation and leaves Excel out unless confirmed.
+
+## Dicas e perguntas · Coaching
+
+Para testar as sugestões, use estes dois textos no lugar dos anteriores.
+
+Replace both samples above with the following pair to try the coaching prompts.
+
+### Vaga · Job
+
+```text
+Atendente de loja
+Requisitos
+Facilidade com eletrônicos.
+Comunicação.
+Desejável
+Trabalho em equipe.
+Facilidade de aprendizado.
+```
+
+### Currículo · Résumé
+
+```text
+Joana Teste
+joana@example.org
+Resumo
+Busco minha primeira oportunidade. Criei um aplicativo de agenda para uma feira escolar.
+Projetos
+Agenda | Python
+Desenvolvi um aplicativo para organizar os horários da feira.
+```
+
+Em **Dicas e perguntas**, abra o item sobre eletrônicos. O aplicativo da feira serve como pista. Para simular uma resposta, escreva “Uso de tablets para organizar agendamentos” e escolha **Confirmar e incluir**. Pule trabalho em equipe. Confira **Habilidades**, desfaça a inclusão e verifique a prévia do PDF.
+
+Open the electronics question under **Dicas e perguntas**. Use the school project as a memory cue. For this fictional example, enter “Uso de tablets para organizar agendamentos” and select **Confirmar e incluir**. Skip teamwork. Check the skills section, undo the addition and inspect the PDF preview.

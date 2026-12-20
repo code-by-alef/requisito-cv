@@ -101,7 +101,13 @@
       </div>
     </section>
     <section id="adaptation" hidden>
-      <div class="section-line"><h2>Adaptação</h2><button type="button" class="button outline" id="add-section">Adicionar seção</button></div>
+      <div class="section-line">
+        <h2>Adaptação</h2>
+        <div class="downloads">
+          <button type="button" class="button outline" id="review-tips">Dicas e perguntas</button>
+          <button type="button" class="button outline" id="add-section">Adicionar seção</button>
+        </div>
+      </div>
       <div class="columns editor-grid">
         <article class="panel edit-panel">
           <h3>Currículo para revisar</h3>
@@ -132,7 +138,7 @@
             <div id="photo-field" hidden><label for="photo">Foto para o modelo</label><input type="file" id="photo" accept="image/jpeg,image/png"></div>
             <div class="downloads"><button type="button" id="template-preview" class="button outline" disabled>Ver prévia</button><button type="button" id="template-docx" class="button primary" disabled>Baixar DOCX</button></div>
           </div>
-          <div id="questions" hidden></div>
+          <div id="questions" tabindex="-1" hidden></div>
         </aside>
       </div>
       <article id="visual-preview" class="panel visual-preview" hidden>

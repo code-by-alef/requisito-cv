@@ -415,38 +415,119 @@ function applyProfile() {
   if (profile?.source) $("profile-source").href = profile.source;
 }
 
+function questionCard(item) {
+  const details = element("details", "question-card");
+  const summary = element("summary", "", item.label);
+  const body = element("div", "question-content");
+  body.append(element("strong", "", item.question), element("p", "", item.tip));
+  if (item.excerpt) {
+    const hint = element("blockquote", "quote");
+    hint.append(element("strong", "", "Pista do currículo para você avaliar"), item.excerpt);
+    body.append(hint);
+  }
+  const label = element("label", "", "Texto para " + item.section);
+  const fact = element("textarea");
+  fact.rows = item.value ? 2 : 3;
+  fact.maxLength = 450;
+  fact.value = item.value;
+  fact.placeholder = "Descreva um fato que você pode confirmar.";
+  label.append(fact);
+  const actions = element("div", "downloads");
+  const add = element("button", "button primary small", "Confirmar e incluir");
+  const skip = element("button", "button outline small", "Pular");
+  add.type = skip.type = "button";
+  const note = element("p", "field-note");
+  note.setAttribute("role", "status");
+  actions.append(add, skip);
+  body.append(label, actions, note);
+  details.append(summary, body);
+  skip.addEventListener("click", () => {
+    details.open = false;
+    summary.textContent = "Pulado · " + item.label;
+  });
+  add.addEventListener("click", () => {
+    const value = fact.value.trim().replace(/\s+/g, " ");
+    if (!value) {
+      note.textContent = "Escreva o que deseja incluir ou escolha Pular.";
+      return fact.focus();
+    }
+    const section = Array.from($("editor").children).find(node =>
+      node.querySelector("input").value.trim().toLowerCase() === item.section.toLowerCase());
+    if (!section && $("editor").childElementCount >= 18) {
+      note.textContent = "Use até 18 seções. Edite uma das seções existentes.";
+      return;
+    }
+    const area = section ? section.querySelector("textarea") : renderSection(item.section);
+    const previous = area.value;
+    const key = normalized(value);
+    if (!key || (" " + normalized(previous) + " ").includes(" " + key + " ")) {
+      if (!section) area.closest(".editor-section").remove();
+      note.textContent = "Esse texto já aparece na seção. Confira antes de incluir outra versão.";
+      return;
+    }
+    if (previous.trim().split("\n").length >= 65) {
+      note.textContent = "Esta seção atingiu o limite de linhas.";
+      return;
+    }
+    const skill = ["Habilidades", "Skills"].includes(item.section);
+    if (skill && !section) {
+      const first = Array.from($("editor").children).find(node =>
+        !["objetivo", "objective", "summary", "resumo"].includes(node.querySelector("input").value.toLowerCase()));
+      if (first) $("editor").insertBefore(area.closest(".editor-section"), first);
+    }
+    area.value = (skill ? [value, previous.trim()] : [previous.trim(), value]).filter(Boolean).join("\n");
+    resetPreview();
+    summary.textContent = "✓ " + item.label + " · " + item.section;
+    const undo = element("button", "button outline small", "Desfazer inclusão");
+    undo.type = "button";
+    const accepted = element("div", "accepted");
+    accepted.append(element("p", "", value), undo);
+    body.hidden = true;
+    details.append(accepted);
+    undo.addEventListener("click", () => {
+      if (area.isConnected) {
+        const lines = area.value.split("\n");
+        const index = lines.indexOf(value);
+        if (index < 0) {
+          accepted.querySelector("p").textContent = "O texto foi modificado. Revise a seção no editor.";
+          return;
+        }
+        lines.splice(index, 1);
+        area.value = lines.join("\n");
+        if (!area.value && !section) area.closest(".editor-section").remove();
+      }
+      summary.textContent = item.label;
+      accepted.remove();
+      body.hidden = false;
+      note.textContent = "Inclusão desfeita.";
+      resetPreview();
+    });
+  });
+  return details;
+}
+
 function renderQuestions(draft) {
   const target = $("questions");
-  const pending = state.analysis.findings.filter(item => item.status === "uncertain");
-  target.hidden = !pending.length;
-  target.replaceChildren(element("h3", "", "Quer complementar o currículo?"),
-    element("p", "", "Opcional. Escreva apenas fatos que você pode confirmar, no idioma do currículo. A comparação acima mantém o resultado do original."));
-  for (const item of pending) {
-    const details = element("details");
-    const summary = element("summary", "", item.requirement);
-    const fact = element("textarea");
-    fact.rows = 3;
-    fact.maxLength = 450;
-    fact.placeholder = "Qual experiência ou informação confirma este requisito?";
-    fact.setAttribute("aria-label", "Informação para " + item.requirement);
-    const add = element("button", "button outline small", "Incluir na revisão");
-    add.type = "button";
-    add.addEventListener("click", () => {
-      const value = fact.value.trim().replace(/\s+/g, " ");
-      if (!value) return fact.focus();
-      const english = draft.sections.some(block => ["Objective", "Summary", "Work Experience", "Skills", "Education", "Projects"].includes(block.heading));
-      const label = english ? "Additional Information" : "Informações adicionais";
-      const section = Array.from($("editor").children).find(node => node.querySelector("input").value === label);
-      if (!section && $("editor").childElementCount >= 18) return notify("Use até 18 seções no currículo.", "error", true);
-      const area = section ? section.querySelector("textarea") : renderSection(label);
-      area.value = [area.value.trim(), value].filter(Boolean).join("\n");
-      resetPreview();
-      details.replaceChildren(element("summary", "", "✓ Incluído em " + label), element("p", "", value));
-      details.open = false;
-      area.focus();
-    });
-    details.append(summary, element("p", "", item.explanation), fact, add);
-    target.append(details);
+  const {pending, optional, existing} = draft.coaching;
+  target.hidden = false;
+  target.replaceChildren(element("h3", "", "Dicas e perguntas"),
+    element("p", "", "Revise cada sugestão no idioma do currículo. Só o que você confirmar aqui entra no rascunho. A comparação original permanece igual."));
+  if (pending.length) {
+    target.append(element("h4", "", "Para esta vaga"));
+    for (const item of pending) target.append(questionCard(item));
+  }
+  if (existing.length) {
+    target.append(element("p", "already", "Já em habilidades · " + existing.join(" · ")));
+  }
+  if (optional.length) {
+    const more = element("details", "more-skills");
+    more.append(element("summary", "", "Outras habilidades pessoais"),
+      element("p", "", "Escolha apenas as que representam você e ajudam nesta candidatura."));
+    for (const item of optional) more.append(questionCard(item));
+    target.append(more);
+  }
+  if (!pending.length && !optional.length) {
+    target.append(element("p", "", "Revise se cada habilidade está apoiada por um exemplo concreto."));
   }
 }
 
@@ -557,6 +638,10 @@ function openDraft() {
 }
 $("adapt").addEventListener("click", openDraft);
 $("next").addEventListener("click", openDraft);
+$("review-tips").addEventListener("click", () => {
+  $("questions").scrollIntoView({block: "start"});
+  $("questions").focus({preventScroll: true});
+});
 
 $("add-section").addEventListener("click", () => {
   if ($("editor").childElementCount >= 18) return notify("Use até 18 seções no currículo.", "error", true);

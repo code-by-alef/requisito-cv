@@ -102,6 +102,14 @@ input[type=file]::file-selector-button{border:0;background:var(--lavender);color
 #questions details{border-top:1px solid var(--line);padding:10px 0;margin-top:8px;overflow-wrap:anywhere}
 #questions summary{cursor:pointer;font-size:.9rem;font-weight:600}
 #questions textarea{margin:4px 0 8px;font-size:.9rem}
+#questions{scroll-margin-top:18px}
+#questions h4{margin:16px 0 8px;font-size:.94rem}
+#questions .question-content{margin-top:10px;font-size:.88rem}
+#questions .quote{margin:10px 0;font-size:.84rem}
+#questions .already{background:var(--ok-bg);color:var(--ok);padding:10px;border-radius:8px}
+#questions .more-skills>summary{color:var(--accent);font-weight:700}
+#questions .downloads{gap:7px;margin:4px 0}
+#questions .accepted p{white-space:pre-wrap;overflow-wrap:anywhere}
 .output-panel a,.visual-preview a{font-size:.85rem}
 .downloads,.template-links{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
 .template-links{margin:7px 0}
