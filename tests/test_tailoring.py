@@ -34,7 +34,8 @@ Added a date filter."""
         cv = "Júlia Lima\nResumo\nBusco uma oportunidade. Traduzi manuais de manutenção de motores.\nHabilidades\nDesign, Espanhol"
         draft, changes, _ = tailor(AdaptRequest(job=job, resume=cv))
         self.assertEqual(draft.sections[1].lines, ["Tenho habilidades em Espanhol. Traduzi manuais de manutenção de motores."])
-        self.assertEqual(draft.sections[2].lines, ["Espanhol, Design"])
+        self.assertEqual(draft.sections[2].lines, ["Espanhol"])
+        self.assertEqual(changes[2]["original"], ["Design, Espanhol"])
         self.assertNotIn("Alemão", draft.model_dump_json())
         self.assertEqual(changes[2]["original"], ["Design, Espanhol"])
 
@@ -93,7 +94,7 @@ class CrossRoleTests(unittest.TestCase):
         for role, skill in [("Atendente", "comunicação"), ("Auxiliar de compras", "Excel"), ("Aprendiz", "organização")]:
             request = AdaptRequest(job=role + "\nRequisitos\n" + skill + ".\nDesejável: Italiano.", resume=cv)
             draft, changes, _ = tailor(request)
-            self.assertEqual(draft.sections[0].lines, [role])
+            self.assertEqual(draft.sections[0].lines, [f"Atuar como {role}."])
             summary = draft.sections[1].lines[0]
             self.assertIn(skill.lower(), summary.lower().split(".")[0])
             self.assertNotIn("Italiano", summary)

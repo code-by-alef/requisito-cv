@@ -1,5 +1,6 @@
 """Extract candidate criteria separately from pay, hiring steps and employer information."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from html import unescape
 import re
 
 from .schemas import clean_line, compact
@@ -17,6 +18,7 @@ class Posting:
     company: str
     criteria: list[Criterion]
     notes: list[str]
+    duties: list[str] = field(default_factory=list)
 
 
 REQUIRED = (r"(?:requisitos? e qualificações|requisitos?|qualificações|exigências)(?: (?:obrigatóri[oa]s?|mínim[oa]s?|necessários?|técnicos?))?"
@@ -26,6 +28,9 @@ REQUIRED = (r"(?:requisitos? e qualificações|requisitos?|qualificações|exig�
 DESIRED = (r"(?:requisitos? |qualificações )?(?:desejáv(?:el|eis)|diferencia(?:l|is))|será um diferencial"
            r"|(?:preferred|optional|desirable)(?: skills| qualifications| requirements)?|nice[- ]to[- ]haves?|bonus points")
 HEADING = re.compile(rf"^(?:(?P<desired>{DESIRED})|{REQUIRED})(?:\s*[:–-]\s*(.*)|[.?!]?)$", re.I)
+DUTIES = re.compile(r"^(?:responsabilidades(?: e atribuições)?|(?:principais )?atividades|atribuições|"
+                    r"responsibilities|(?:key |main )?(?:duties|responsibilities)|what you.ll do)"
+                    r"(?:\s*[:–-]\s*(.*)|[.?!]?)$", re.I)
 BOUNDARY = re.compile(
     r"^(?:compensation|benefits|salary|pay|selection|hiring process|interview process|onboarding|"
     r"location eligibility|about\b|responsibilities|what (?:we offer|you.ll do)|working conditions|"
@@ -69,6 +74,7 @@ def _identity(lines):
 
 
 def _lines(text):
+    text = unescape(text).replace("**", "").replace("__", "")
     text = re.sub(rf"(?i)\s+(?=(?:{REQUIRED}|{DESIRED})\s*:)", "\n", text)
     text = re.sub(r"(?i)(?<=[.!?])\s+(?=(?:requirements|requisitos|responsibilities|"
                   r"compensation and working conditions|selection and onboarding process|"
@@ -89,16 +95,22 @@ def parse_posting(text: str) -> Posting:
     notes = []
     if re.search(r"\b(?:ip address|endereço ip)\b", text, re.I):
         notes.append("Confira o país e o IP exigidos ao se candidatar. O endereço do currículo não comprova o IP de acesso.")
-    explicit, fallback, seen = [], [], set()
+    explicit, fallback, seen, duties = [], [], set(), []
     structured = any(HEADING.match(line) for line in lines)
     kind = None
     ignore = False
+    in_duties = False
     for index, line in enumerate(lines):
         if heading := HEADING.match(line):
+            in_duties = False
             kind = "desired" if heading["desired"] else "required"
             ignore = False
             line = heading[2] or ""
+        elif task := DUTIES.match(line):
+            in_duties, ignore, kind = True, False, None
+            line = task[1] or ""
         elif BOUNDARY.match(line):
+            in_duties = False
             kind = None
             ignore = bool(re.match(r"compensation|benefits|selection|onboarding|benefícios|etapas|processo seletivo", line, re.I))
             continue
@@ -109,6 +121,8 @@ def parse_posting(text: str) -> Posting:
             if len(part) < 2 or EXCLUDED.search(part):
                 continue
             key = compact(part.strip("."))
+            if in_duties and len(duties) < 16:
+                duties.append(part.rstrip(".")[:240])
             category = kind
             if re.search(r"\b(?:desejável|diferencial|preferred|nice to have|a plus)\b", key):
                 category = "desired"
@@ -123,4 +137,4 @@ def parse_posting(text: str) -> Posting:
     criteria = explicit or list(dict.fromkeys(fallback))
     if len(criteria) > 32 or any(len(item.text) == 700 for item in criteria):
         notes.append("Há trechos extensos na descrição. Revise os requisitos e divida o texto para conferir o restante.")
-    return Posting(role, company, criteria[:32], notes)
+    return Posting(role, company, criteria[:32], notes, duties)

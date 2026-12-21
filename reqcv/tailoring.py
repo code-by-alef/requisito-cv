@@ -2,6 +2,7 @@
 import re
 
 from .posting import parse_posting
+from .relevance import TECH, Target, has
 from .schemas import AdaptRequest, Section, compact, group, source_draft
 
 
@@ -41,7 +42,9 @@ def mentions(label, line):
 class Focus:
     def __init__(self, request):
         self.posting = parse_posting(request.job)
-        target = " ".join([self.posting.role, *(c.text for c in self.posting.criteria)])
+        if request.target_role:
+            self.posting.role = request.target_role
+        target = " ".join([self.posting.role, *self.posting.duties, *(c.text for c in self.posting.criteria)])
         self.terms = _terms(target)
         self.code = REVIEW.search(target)
         self.evidence = []
@@ -70,7 +73,7 @@ class Focus:
         return 5 * cited + 2 * related + len(self.terms & _terms(text))
 
 
-def _projects(lines, focus):
+def _projects(lines, focus, target):
     # Move complete blocks only. A title without a recognizable boundary stays in place.
     blocks = []
     for line in lines:
@@ -82,6 +85,7 @@ def _projects(lines, focus):
             return lines
     if any(len(block) < 2 for block in blocks):
         return lines
+    blocks = [block for block in blocks if target.project_relevant(block)]
     blocks.sort(key=lambda block: -focus.score(" ".join(block)))
     return [line for block in blocks for line in block]
 
@@ -131,23 +135,39 @@ def tailor(request: AdaptRequest):
     draft = source_draft(request.resume)
     focus = Focus(request)
     focus.select_skills(draft)
-    role = focus.posting.role
     changes = []
-    english = any(b.heading in ("Summary", "Skills", "Education", "Work Experience", "Projects",
+    english = any(b.heading in ("Summary", "Objective", "Skills", "Education", "Work Experience", "Projects",
                                 "Relevant Courses", "Languages") for b in draft.sections)
-    if role and len(draft.sections) < 18 and not any(group(b.heading) == "objective" for b in draft.sections):
-        draft.sections.insert(0, Section(heading="Objective" if english else "Objetivo", lines=[role]))
-        changes.append({"section": 0, "kind": "objective", "original": []})
+    target = Target(focus.posting, draft, english)
+    objective = target.objective()
+    summary = target.summary()
+    for key, heading, content in (("objective", "Objective" if english else "Objetivo", objective),
+                                  ("summary", "Summary" if english else "Resumo", summary)):
+        if content and len(draft.sections) < 18 and not any(group(b.heading) == key for b in draft.sections):
+            position = int(key == "summary" and group(draft.sections[0].heading) == "objective")
+            draft.sections.insert(position, Section(heading=heading, lines=[]))
     for index, block in enumerate(draft.sections):
         kind = group(block.heading)
-        if kind == "summary" and not any(group(b.heading) == "objective" for b in draft.sections):
-            continue
-        if kind == "summary":
-            revised = _summary(block.lines, focus, english)
+        if kind == "objective" and objective:
+            revised = [objective]
+        elif kind == "summary" and objective:
+            generic = not block.lines or GOAL.search(block.lines[0])
+            if summary and (generic or (not target.source["experience"] and target.focused)):
+                revised = [summary]
+            else:
+                revised = _summary(block.lines, focus, english)
         elif kind == "projects":
-            revised = _projects(block.lines, focus)
+            revised = _projects(block.lines, focus, target)
         elif kind == "skills":
-            revised = _skills(block.lines, focus)
+            if target.labels and len(target.source["skills"]) == len(block.lines):
+                revised = target.labels
+            elif target.operations and not target.technical and all(has(TECH, line) for line in block.lines):
+                revised = []
+            else:
+                revised = _skills(block.lines, focus)
+        elif kind == "courses" and target.code and not target.office and not target.data and block.heading in ("Relevant Courses", "Cursos relevantes"):
+            revised = [line for line in block.lines if not re.match(r"^(?:Microsoft )?Excel\b", line, re.I)
+                       or "excel" in target.text]
         else:
             continue
         if revised != block.lines:

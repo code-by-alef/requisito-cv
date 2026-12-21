@@ -73,6 +73,17 @@
     </div>
     <section id="comparison" hidden>
       <div class="section-line"><div><p class="eyebrow" id="company"></p><h2 id="role">Comparação</h2></div><button type="button" class="button primary" id="adapt">Adaptar currículo <span aria-hidden="true">→</span></button></div>
+      <div class="panel target">
+        <div>
+          <label for="target-role">Cargo para o objetivo</label>
+          <input type="text" id="target-role" maxlength="140" autocomplete="off" aria-describedby="role-help">
+          <p class="field-note" id="role-help"></p>
+        </div>
+        <details id="duties" hidden>
+          <summary>Atividades que orientam a adaptação</summary>
+          <ul id="activity-list"></ul>
+        </details>
+      </div>
       <div class="panel overview">
         <div class="coverage">
           <strong id="evidence-count"></strong>

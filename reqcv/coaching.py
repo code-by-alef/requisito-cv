@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import re
 
-from .schemas import compact, group
+from .schemas import compact, group, source_draft
 
 
 @dataclass(frozen=True)
@@ -16,7 +16,15 @@ class Topic:
     optional: bool = True
 
 
+WILLING = Topic("Vontade de aprender", "Willingness to learn",
+                r"(?:vontade|disposi[cç][aã]o|interesse|desejo|motiva[cç][aã]o) (?:de|em|para) aprender|"
+                r"(?:dispost[oa]|abert[oa]) a aprender|quero aprender|(?:eager|willing|willingness) to learn",
+                r"curso|course|estud\w*|aprend\w*|learn\w*",
+                "Você quer aprender as atividades desta vaga e se desenvolver na função?",
+                "Confirme sua intenção no resumo. Se quiser, cite uma rotina que gostaria de aprender.", False)
+
 TOPICS = (
+    WILLING,
     Topic("Facilidade com equipamentos eletrônicos", "Comfortable using electronic devices",
           r"(?:facilidade|familiaridade|habilidade|afinidade|prática|experiência|conhecimento)"
           r" (?:em|no uso de|com|de|para) (?:usar |operar |utilizar |lidar com )?(?:aparelhos? |equipamentos? |dispositivos? )?eletr[oô]nic[oa]s?"
@@ -76,14 +84,22 @@ def _positive(text):
 
 def unconfirmed_skill(requirement, quote):
     for topic in requested_topics(requirement):
+        if topic is WILLING and willing(quote):
+            continue
         if not _positive(quote) or not _matches(topic.phrase, quote):
             return topic.question
     return ""
 
 
+def willing(text):
+    return _matches(WILLING.phrase, text) and not _matches(
+        r"sem|nunca|n[aã]o|never|without|not|no willingness|unwilling", text)
+
+
 def _question(text, explanation):
     for pattern, prompt in (
         (r"dispon|availab|horas? por semana|shift", "Em quais dias e horários você realmente pode trabalhar?"),
+        (r"pacote office|microsoft office|office suite", "Quais programas do Office você já usou e para quais tarefas?"),
         (r"experi[eê]ncia|experience", "Em qual função, contexto e período você realizou essa atividade?"),
         (r"escolaridade|ensino|graduação|education|degree", "Qual é o curso e qual etapa você já concluiu?"),
         (r"idioma|inglês|english|fluente|espanhol|spanish", "Em quais situações você já usou o idioma e em qual nível?"),
@@ -99,7 +115,7 @@ def coaching(request, draft):
     english = any(b.heading in ("Objective", "Summary", "Skills", "Education", "Projects", "Work Experience",
                                 "Relevant Courses", "Languages") for b in draft.sections)
     original = compact(request.resume)
-    lines = [line for section in draft.sections
+    lines = [line for section in source_draft(request.resume).sections
              if group(section.heading) != "objective" for line in section.lines
              if compact(line) in original and _positive(line)]
     existing = []
@@ -120,6 +136,15 @@ def coaching(request, draft):
         if evidence and compact(evidence) in original and _positive(evidence):
             excerpt = evidence
         target = pending if requested else optional
+        if topic is WILLING:
+            value = ("I am eager to learn the duties of this role and develop professionally." if english else
+                     "Tenho vontade de aprender as rotinas da função e de me desenvolver profissionalmente.")
+            activities = " ".join(request.analysis.activities) if request.analysis else ""
+            if not english and _matches(r"lançamentos em sistemas internos", activities):
+                value = "Tenho vontade de aprender a fazer lançamentos em sistemas internos e de me desenvolver na área."
+            target.append({"label": topic.pt, "question": topic.question, "tip": topic.tip,
+                           "excerpt": excerpt[:230], "value": value, "section": "Summary" if english else "Resumo"})
+            return
         target.append({"label": topic.pt, "question": topic.question, "tip": topic.tip,
                        "excerpt": excerpt[:230], "value": topic.en if english else topic.pt,
                        "section": "Skills" if english else "Habilidades"})
@@ -129,6 +154,9 @@ def coaching(request, draft):
         if item.status == "uncertain":
             for topic in topics:
                 add(topic, True)
+                if topic is WILLING:
+                    # Initiative is a separate claim, never a synonym for motivation.
+                    add(next(t for t in TOPICS if t.pt == "Proatividade"), True)
             if not topics or all(topic.pt in existing for topic in topics):
                 pending.append({"label": item.requirement, "question": _question(item.requirement, item.explanation),
                                 "tip": item.explanation, "excerpt": "", "value": "",
@@ -136,8 +164,12 @@ def coaching(request, draft):
         elif item.status == "matched":
             for topic in topics:
                 # A supporting activity can be worth highlighting in Skills, with consent.
-                add(topic, True, item.resume_quote)
+                if topic is not WILLING:
+                    add(topic, True, item.resume_quote)
+    duties = " ".join(request.analysis.activities) if request.analysis else ""
     for topic in TOPICS:
-        if topic.optional:
+        relevant = (_matches(topic.phrase, duties) or any(_matches(topic.clue, line) for line in lines)
+                    or (topic.pt == "Adaptabilidade" and _matches(r"rotinas|agendas?|atendimento|shifts?", duties)))
+        if topic.optional and relevant:
             add(topic, False)
     return {"pending": pending, "optional": optional, "existing": existing}

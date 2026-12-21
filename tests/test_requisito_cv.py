@@ -117,7 +117,7 @@ class EndpointTests(unittest.TestCase):
             draft = self.client.post("/api/draft", json=data).json()
         self.assertEqual(preview["role"], "Recepcionista")
         self.assertEqual(preview["count"], 2)
-        self.assertEqual(draft["sections"][0]["lines"], ["Recepcionista"])
+        self.assertEqual(draft["sections"][0]["lines"], ["Atuar como Recepcionista."])
         self.assertEqual(self.client.get("/assets/examples.js").status_code, 404)
         self.assertNotIn("Carregar exemplo", self.client.get("/").text)
 

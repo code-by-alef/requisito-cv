@@ -130,6 +130,9 @@ function resetTemplate(clearFile = true) {
 function sourceChanged() {
   state.revision += 1;
   state.analysis = null;
+  $("target-role").value = "";
+  $("target-role").readOnly = false;
+  $("activity-list").replaceChildren();
   $("comparison").hidden = true;
   $("adaptation").hidden = true;
   for (const id of ["role", "company", "terms", "metrics", "warnings", "findings", "evidence-count", "progress-detail", "questions"]) {
@@ -275,7 +278,8 @@ function normalized(text) {
 }
 
 function termsFrom(text) {
-  const phrase = text.replace(/^(?:ability to|current residence in|availability of at least|knowledge of|proficiency in|experiência (?:com|em)|conhecimento (?:de|em)|residência (?:em|no)|domínio de|habilidade (?:em|para))\s+/i, "");
+  const phrase = text.replace(/^(?:boa|ability to|current residence in|availability of at least|knowledge of|proficiency in|experiência (?:com|em)|conhecimento (?:básico )?(?:de|em)|residência (?:em|no)|domínio de|habilidade (?:em|para)|facilidade para)\s+/i, "")
+    .replace(/^trabalhar em equipe/i, "trabalho em equipe");
   return phrase.split(/\s+(?:e|ou|and|or)\s+|[,;]\s+/i)
     .map(term => term.trim().replace(/[.:;]$/, ""))
     .filter(term => term.length >= 2 && term.length <= 65);
@@ -283,6 +287,13 @@ function termsFrom(text) {
 
 function renderSummary() {
   const { role, company, notes, findings } = state.analysis;
+  $("target-role").value = role;
+  $("target-role").placeholder = "Informe o título da vaga, se souber";
+  $("role-help").textContent = role ? "Confira o cargo antes de adaptar." :
+    "O anúncio não informa o cargo. Se deixar em branco, o objetivo usará as atividades identificadas.";
+  const duties = state.analysis.activities || [];
+  $("duties").hidden = !duties.length;
+  $("activity-list").replaceChildren(...duties.map(text => element("li", "", text)));
   $("role").textContent = role || "Comparação";
   $("company").textContent = company || "Requisitos da vaga";
   const required = findings.filter(item => item.category === "required");
@@ -343,6 +354,20 @@ function renderFindings() {
       quotes.append(quote);
     }
     card.append(line, element("p", "kind", categories[item.category]), quotes, element("p", "", item.explanation));
+    if (item.question_label) {
+      const answer = element("button", "button outline small answer", "Revisar e incluir no resumo →");
+      answer.type = "button";
+      answer.addEventListener("click", async () => {
+        await openDraft();
+        const question = Array.from($("questions").querySelectorAll(".question-card"))
+          .find(node => node.dataset.label === item.question_label);
+        if (!question) return;
+        question.open = true;
+        question.scrollIntoView({block:"center"});
+        question.querySelector("summary").focus({preventScroll:true});
+      });
+      card.append(answer);
+    }
     container.append(card);
   }
   if (!container.childElementCount) container.append(element("p", "field-note", "Nenhum requisito nesta categoria."));
@@ -417,6 +442,7 @@ function applyProfile() {
 
 function questionCard(item) {
   const details = element("details", "question-card");
+  details.dataset.label = item.label;
   const summary = element("summary", "", item.label);
   const body = element("div", "question-content");
   body.append(element("strong", "", item.question), element("p", "", item.tip));
@@ -470,9 +496,11 @@ function questionCard(item) {
       return;
     }
     const skill = ["Habilidades", "Skills"].includes(item.section);
-    if (skill && !section) {
+    const summaryLine = ["Resumo", "Summary"].includes(item.section);
+    if ((skill || summaryLine) && !section) {
       const first = Array.from($("editor").children).find(node =>
-        !["objetivo", "objective", "summary", "resumo"].includes(node.querySelector("input").value.toLowerCase()));
+        !(summaryLine ? ["objetivo", "objective"] : ["objetivo", "objective", "summary", "resumo"])
+          .includes(node.querySelector("input").value.toLowerCase()));
       if (first) $("editor").insertBefore(area.closest(".editor-section"), first);
     }
     area.value = (skill ? [value, previous.trim()] : [previous.trim(), value]).filter(Boolean).join("\n");
@@ -532,6 +560,8 @@ function renderQuestions(draft) {
 }
 
 function renderDraft(draft) {
+  $("target-role").readOnly = true;
+  $("role-help").textContent = "Para ajustar o objetivo, edite o texto no currículo abaixo.";
   $("candidate").value = draft.name;
   $("contact").value = draft.contact;
   $("editor").replaceChildren();
@@ -539,10 +569,11 @@ function renderDraft(draft) {
   renderQuestions(draft);
   const areas = draft.sections.map(item => renderSection(item.heading, item.lines));
   const labels = {
-    objective: "Cargo da vaga incluído como objetivo",
-    summary: "Resumo focado nas atividades que você realizou",
-    skills: "Habilidades citadas na vaga em primeiro lugar",
-    projects: "Projetos relacionados à vaga em primeiro lugar",
+    objective: "Objetivo alinhado ao cargo e às atividades",
+    summary: "Resumo direcionado à vaga",
+    skills: "Habilidades selecionadas para esta vaga",
+    projects: "Projetos selecionados para esta vaga",
+    courses: "Cursos selecionados para esta vaga",
   };
   const panel = $("changes");
   panel.hidden = !draft.changes?.length;
@@ -550,16 +581,21 @@ function renderDraft(draft) {
   for (const change of draft.changes || []) {
     const area = areas[change.section];
     const current = area.value;
+    const omitted = !current && change.original.length;
+    if (omitted) area.closest(".editor-section").hidden = true;
     const row = element("div", "change");
-    const button = element("button", "button outline small", "Desfazer");
+    const button = element("button", "button outline small", omitted ? "Restaurar" : "Desfazer");
     button.type = "button";
-    const title = element("span", "", labels[change.kind]);
+    const title = element("span", "", omitted ? draft.sections[change.section].heading + " · Fora desta versão" : labels[change.kind]);
     button.addEventListener("click", () => {
       if (!area.isConnected || area.value !== current) {
         notify("Você já modificou esta seção. Confira o texto original antes de editar.", "error", true);
         return;
       }
-      if (change.original.length) area.value = change.original.join("\n");
+      if (change.original.length) {
+        area.value = change.original.join("\n");
+        area.closest(".editor-section").hidden = false;
+      }
       else area.closest(".editor-section").remove();
       resetPreview();
       row.remove();
@@ -626,8 +662,8 @@ async function suggest(data, areas, current) {
 
 function openDraft() {
   if (!$("adaptation").hidden) return step("adaptation", true);
-  run("Organizando o currículo…", async current => {
-    const data = { ...sourceData(), analysis: state.analysis };
+  return run("Organizando o currículo…", async current => {
+    const data = { ...sourceData(), analysis: state.analysis, target_role: $("target-role").value.trim() };
     const draft = await (await api("/api/draft", data)).json();
     if (!current()) return;
     const areas = renderDraft(draft);

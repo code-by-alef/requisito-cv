@@ -67,6 +67,12 @@ input[type=file]::file-selector-button{border:0;background:var(--lavender);color
 .feedback.pending:before{content:"";display:inline-block;width:11px;height:11px;border:2px solid #c7b5e8;border-top-color:var(--accent);border-radius:50%;margin-right:8px;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 #comparison,#adaptation{margin-top:32px}
+.target{display:flex;align-items:center;gap:14px 28px;margin-bottom:14px;flex-wrap:wrap}
+.target>div,.target details{flex:1 1 320px;min-width:0;overflow-wrap:anywhere}
+.target input{margin:5px 0}
+.target summary{cursor:pointer;font-weight:650;color:var(--accent)}
+.target ul{margin:8px 0 0;padding-left:19px;font-size:.88rem}
+.finding .answer{margin-top:9px}
 .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:19px}
 .metric{padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .metric strong{display:block;font-size:1.75rem;line-height:1.15}

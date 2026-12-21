@@ -6,7 +6,7 @@ from typing import Literal
 import httpx
 from pydantic import Field, ValidationError
 
-from .coaching import requested_topics, unconfirmed_skill
+from .coaching import WILLING, requested_topics, unconfirmed_skill, willing
 from .errors import UserError
 from .tailoring import mentions, skill_label, tailor
 from .posting import Criterion, parse_posting
@@ -123,6 +123,12 @@ ACTIVITIES = [
 def _specific_evidence(text, rows, selected):
     """A model-selected line may miss an explicit skill or a conflicting shift elsewhere."""
     label = skill_label(text)
+    if motivation_only(text):
+        for section, quote in rows:
+            if willing(quote):
+                return section, quote, "matched"
+        if selected[2] != "conflict":
+            return "", "", "uncertain"
     for section, quote in rows:
         if section == "skills" and mentions(label, quote):
             return section, quote, "matched"
@@ -166,8 +172,24 @@ def _evidence(resume):
     return rows
 
 
+def motivation_only(text):
+    return bool(re.fullmatch(r"(?:demonstrar |ter )?(?:" + WILLING.phrase + r")"
+                             r"(?: e (?:se desenvolver|crescer)(?: profissionalmente)?| and grow(?: professionally)?)?[.!]?",
+                             compact(text)))
+
+
 def _assess(criterion, status, section, quote):
     text, cited = compact(criterion.text), compact(quote)
+    if WILLING in requested_topics(text) and status != "conflict":
+        if not willing(cited):
+            return "uncertain", "A vaga pede uma intenção. Você pode confirmar sua vontade de aprender e incluí-la no resumo."
+        if motivation_only(text):
+            return "matched", "O currículo já expressa a intenção de aprender que a vaga pede."
+        if not set(re.findall(r"\w{4,}", text)).issubset(set(re.findall(r"\w{4,}", cited))):
+            return "uncertain", "A intenção de aprender está no currículo. Confira também os demais pontos deste requisito."
+    if re.search(r"pacote office|microsoft office|office suite", text) and status != "conflict":
+        if not re.search(r"pacote office|microsoft office|office suite", cited):
+            return "uncertain", "Uma ferramenta isolada não comprova o pacote inteiro. Indique quais programas você usa."
     if status == "matched":
         if prompt := unconfirmed_skill(text, cited):
             return "uncertain", "O trecho pode ajudar a lembrar um exemplo. " + prompt
@@ -182,7 +204,8 @@ def _assess(criterion, status, section, quote):
         if not any(re.search(r"\b(?:avançad[oa]|advanced|fluent|fluente|native|nativo|c1|c2)\b", part)
                    and terms.intersection(re.findall(r"\b\w{3,}\b", part)) for part in level_lines):
             return "uncertain", "O trecho não confirma o nível solicitado. Confira sua proficiência antes de incluí-la."
-    if status == "matched" and re.search(r"ensino médio|high school", text) and not re.search(r"ensino médio|high school", cited):
+    schooling = r"ensino (?:fundamental(?:\s*/\s*(?:ensino )?médio)?|médio)|high school"
+    if status == "matched" and re.search(schooling, text) and not re.search(schooling, cited):
         return "uncertain", "Confira a escolaridade e o status de conclusão exigidos pela vaga."
     if status == "matched" and re.search(r"atendimento (?:ao|a)|customer (?:service|support)", text):
         if not re.search(r"atendi|atend[ei]|cliente|público|balcão|customer|client|recepcion", cited):
@@ -266,11 +289,14 @@ Não confunda ferramenta genérica com produto específico. Confira negações e
         status, explanation = _assess(Criterion(criterion.text, kind), proposed, section, quote)
         if status == "matched" and section == "contact":
             explanation = "O país consta no endereço do currículo. Confira se ele continua atualizado."
+        prompt = WILLING.pt if status == "uncertain" and WILLING in requested_topics(criterion.text) else ""
         findings.append(Finding(requirement=criterion.text.rstrip(".")[:250], job_quote=criterion.text,
-                                category=kind, status=status, resume_quote=quote, explanation=explanation))
+                                category=kind, status=status, resume_quote=quote, explanation=explanation,
+                                question_label=prompt))
     if not findings:
         raise UserError("A análise não encontrou requisitos citáveis na vaga. Revise o texto e tente novamente.")
-    return Analysis(findings=findings, role=posting.role, company=posting.company, notes=posting.notes)
+    return Analysis(findings=findings, role=posting.role, company=posting.company, notes=posting.notes,
+                    activities=posting.duties)
 
 
 def _safe_rewrite(source, replacement):

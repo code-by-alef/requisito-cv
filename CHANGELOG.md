@@ -7,6 +7,8 @@
 - Brazilian Portuguese interface with light and dark themes, public job import and editable résumé text from PDF or DOCX.
 - Local Ollama comparison with supporting quotes, explicit contradictions, uncertain evidence and optional follow-up questions.
 - Job-specific drafts with reversible edits, source-linked rewrite suggestions and independent project groups.
+- Editable target role, duty-based objectives, tailored summaries and reversible selection of skills, courses and projects.
+- A direct prompt to add willingness to learn to the summary, independent of other personal strengths.
 - Editable coaching prompts for transferable skills and optional personal strengths. Only confirmed answers enter the draft.
 - Single-column ATS DOCX and PDF export with text-order verification, plus tagged Word templates and conditional photos.
 - Windows launcher, automated tests, synthetic example and read-only pull request checks on Windows and Linux.

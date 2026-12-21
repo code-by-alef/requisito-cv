@@ -98,7 +98,7 @@ class EvidenceTests(unittest.TestCase):
     def test_adaptation_adds_target_only_as_objective(self):
         draft = prepare_draft(AdaptRequest(job=JOB, resume=CV))
         self.assertEqual(draft.sections[0].heading, "Objective")
-        self.assertEqual(draft.sections[0].lines, ["Landscape Designer"])
+        self.assertEqual(draft.sections[0].lines, ["Work as a Landscape Designer to build gardens."])
         self.assertFalse(any(b.heading == "Work Experience" for b in draft.sections))
         self.assertFalse(_safe_rewrite("Fiz consultas de vendas.", "Fiz consultas de vendas em SQL."))
         self.assertFalse(_safe_rewrite("Fiz consultas de vendas.", "Fiz 4 consultas de vendas."))

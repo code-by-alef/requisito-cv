@@ -33,6 +33,7 @@ class Finding(StrictModel):
     status: Literal["matched", "conflict", "uncertain"]
     resume_quote: str = Field(max_length=600)
     explanation: str = Field(min_length=1, max_length=500)
+    question_label: str = Field(default="", max_length=120)
 
 
 class Analysis(StrictModel):
@@ -40,6 +41,7 @@ class Analysis(StrictModel):
     role: str = Field(default="", max_length=140)
     company: str = Field(default="", max_length=140)
     notes: list[str] = Field(default_factory=list, max_length=6)
+    activities: list[str] = Field(default_factory=list, max_length=16)
 
 
 class Section(StrictModel):
@@ -71,6 +73,7 @@ class Rewrite(StrictModel):
 
 class AdaptRequest(Inputs):
     analysis: Analysis | None = None
+    target_role: str = Field(default="", max_length=140, pattern=r"^[^\r\n]*$")
 
 
 class ExportRequest(StrictModel):
