@@ -172,18 +172,21 @@ def ats_docx(draft: Draft) -> bytes:
     properties.last_modified_by = properties.comments = ""
     section = document.sections[0]
     section.page_height, section.page_width = Cm(29.7), Cm(21)
-    section.top_margin = section.bottom_margin = Cm(1.35)
-    section.left_margin = section.right_margin = Cm(1.65)
+    # Leave short, focused applications readable after optional sections are removed.
+    units = sum(2 + sum(1 + len(line) // 80 for line in block.lines) for block in draft.sections if block.lines)
+    short = units <= 33
+    section.top_margin = section.bottom_margin = Cm(2 if short else 1.35)
+    section.left_margin = section.right_margin = Cm(2 if short else 1.65)
     styles = document.styles
     for name, size in [("Normal", 10.5), ("Title", 16), ("Heading 1", 11)]:
         style = styles[name]
         style.font.name = "Arial"
-        style.font.size = Pt(size)
+        style.font.size = Pt(size + 1 if short else size)
         style.font.color.rgb = RGBColor.from_string("151515")
         style.font.bold = name != "Normal"
-        style.paragraph_format.space_after = Pt(3)
-        style.paragraph_format.space_before = Pt(9 if name == "Heading 1" else 0)
-        style.paragraph_format.line_spacing = 1.08
+        style.paragraph_format.space_after = Pt(5 if short else 3)
+        style.paragraph_format.space_before = Pt(14 if short else 9) if name == "Heading 1" else Pt(0)
+        style.paragraph_format.line_spacing = 1.18 if short else 1.08
         for node in style.element.xpath("./w:rPr/w:rFonts"):
             for attr in ("asciiTheme", "hAnsiTheme"):
                 node.attrib.pop(qn("w:" + attr), None)
@@ -208,7 +211,13 @@ def ats_docx(draft: Draft) -> bytes:
         else:
             paragraph = document.add_heading(block.heading.upper(), 1)
             if kind == "skills":
-                document.add_paragraph(" | ".join(block.lines))
+                labels = block.lines
+                if len(labels) >= 4 and len(" | ".join(labels)) > (79 if short else 92):
+                    split = min(range(1, len(labels)), key=lambda i:
+                                abs(len(" | ".join(labels[:i])) - len(" | ".join(labels[i:]))))
+                    document.add_paragraph(" | ".join(labels[:split]) + "\n" + " | ".join(labels[split:]))
+                else:
+                    document.add_paragraph(" | ".join(labels))
             else:
                 for index, line in enumerate(block.lines):
                     _entry(document, line, kind, index)

@@ -6,6 +6,15 @@ from reqcv.templates import NS, field_values
 
 
 class LayoutTests(unittest.TestCase):
+    def test_long_skill_lists_wrap_between_labels_and_preserve_order(self):
+        skills = ["Organização", "Comunicação", "Trabalho em equipe", "Planejamento", "Digitação",
+                  "Atenção aos detalhes", "Agendamento", "Atendimento ao público"]
+        draft = source_draft("Tainá Teste\nHabilidades\n" + "\n".join(skills))
+        data = ats_docx(draft)
+        xml = parse_xml(docx_entries(data)["word/document.xml"])
+        self.assertTrue(xml.xpath("//w:br", namespaces=NS))
+        self.assertFalse(verify_order(read_docx(data), draft))
+
     def test_english_pdf_wraps_and_academic_projects_are_separate(self):
         draft = source_draft("""Jamie Stone
 Belo Horizonte, MG, Brazil | (31) 00000-0000 | jamie@example.com
