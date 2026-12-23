@@ -6,7 +6,8 @@ from typing import Literal
 import httpx
 from pydantic import Field, ValidationError
 
-from .coaching import WILLING, requested_topics, unconfirmed_skill, willing
+from .coaching import WILLING, personal_only, requested_topics, unconfirmed_skill, willing
+from .evidence import resolve
 from .errors import UserError
 from .tailoring import mentions, skill_label, tailor
 from .posting import Criterion, parse_posting
@@ -191,6 +192,13 @@ def _assess(criterion, status, section, quote):
         if not re.search(r"pacote office|microsoft office|office suite", cited):
             return "uncertain", "Uma ferramenta isolada não comprova o pacote inteiro. Indique quais programas você usa."
     if status == "matched":
+        for language in (r"\b(?:inglês|english)\b", r"\b(?:espanhol|spanish)\b"):
+            if re.search(language, text) and not re.search(language, cited):
+                return "uncertain", "O trecho não identifica o idioma pedido."
+        if re.search(r"experiência.*administrativ", text) and not (
+                re.search(r"administrativ|rotinas de escritório", cited)
+                and (section == "experience" or WORK.search(cited))):
+            return "uncertain", "O trecho não descreve uma experiência anterior na área administrativa."
         if prompt := unconfirmed_skill(text, cited):
             return "uncertain", "O trecho pode ajudar a lembrar um exemplo. " + prompt
         for requirement, evidence, message in ACTIVITIES:
@@ -254,7 +262,11 @@ def analyze(inputs: Inputs) -> Analysis:
     if not posting.criteria:
         raise UserError("Inclua os requisitos ou atividades da vaga na descrição para comparar.")
     rows = _evidence(inputs.resume)
-    result = _ask(Decisions, """
+    identified = {i: resolve(c, rows) for i, c in enumerate(posting.criteria, 1)}
+    pending = [(i, c) for i, c in enumerate(posting.criteria, 1) if not identified[i]]
+    choices = {}
+    if pending:
+        result = _ask(Decisions, """
 Compare os itens da vaga com o CV. Preencha choices com UMA decisão por id da vaga, em ordem, sem omitir nenhum.
 job = id da vaga, cv = id da melhor linha do CV ou 0 sem evidência.
 kind = required se obrigatório, desired se desejável, unclear se incerto.
@@ -263,14 +275,21 @@ uncertain se parcial ou ausente. conflict só para restrição explícita oposta
 skip para texto informativo, salário, benefícios, seleção, repetição ou apresentação.
 Projeto pessoal não é emprego. Curso não prova disponibilidade. Residência pode estar em contact.
 Não confunda ferramenta genérica com produto específico. Confira negações e números.""", {
-        "vaga": [{"id": i, "kind": c.kind, "pedido": c.text} for i, c in enumerate(posting.criteria, 1)],
-        "CV": [{"id": i, "seção": section, "texto": quote} for i, (section, quote) in enumerate(rows, 1)],
-    }, 100 + 55 * len(posting.criteria))
-    choices = {choice.job: choice for choice in result.choices}
-    if not all(i in choices for i in range(1, len(posting.criteria) + 1)):
+            "vaga": [{"id": i, "kind": c.kind, "pedido": c.text} for i, (_, c) in enumerate(pending, 1)],
+            "CV": [{"id": i, "seção": section, "texto": quote} for i, (section, quote) in enumerate(rows, 1)],
+        }, 100 + 55 * len(pending))
+        choices = {pending[choice.job - 1][0]: choice for choice in result.choices if 1 <= choice.job <= len(pending)}
+    if len(choices) != len(pending):
         posting.notes.append("A IA deixou itens sem resposta. Revise os pontos em aberto e confira o anúncio.")
     findings = []
     for index, criterion in enumerate(posting.criteria, 1):
+        if decision := identified[index]:
+            state, evidence, reason = decision
+            label = criterion.text.rstrip(".")[:250]
+            findings.append(Finding(requirement=label[0].upper() + label[1:], job_quote=criterion.text,
+                                    category=criterion.kind, status=state, resume_quote=evidence, explanation=reason,
+                                    personal=personal_only(criterion.text)))
+            continue
         choice = choices.get(index)
         if criterion.kind == "unclear" and (not choice or choice.status == "skip"):
             continue
@@ -288,11 +307,12 @@ Não confunda ferramenta genérica com produto específico. Confira negações e
                 section, quote, proposed = "contact", locations[0], "matched"
         status, explanation = _assess(Criterion(criterion.text, kind), proposed, section, quote)
         if status == "matched" and section == "contact":
-            explanation = "O país consta no endereço do currículo. Confira se ele continua atualizado."
-        prompt = WILLING.pt if status == "uncertain" and WILLING in requested_topics(criterion.text) else ""
+            if LOCATION.search(criterion.text):
+                explanation = "A localização consta no endereço do currículo. Confira se continua atualizada."
+            else:
+                status, explanation = "uncertain", "O endereço não comprova disponibilidade ou experiência."
         findings.append(Finding(requirement=criterion.text.rstrip(".")[:250], job_quote=criterion.text,
-                                category=kind, status=status, resume_quote=quote, explanation=explanation,
-                                question_label=prompt))
+                                category=kind, status=status, resume_quote=quote, explanation=explanation))
     if not findings:
         raise UserError("A análise não encontrou requisitos citáveis na vaga. Revise o texto e tente novamente.")
     return Analysis(findings=findings, role=posting.role, company=posting.company, notes=posting.notes,

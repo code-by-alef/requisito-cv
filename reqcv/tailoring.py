@@ -1,6 +1,7 @@
 """Emphasize documented work without converting requirements into candidate facts."""
 import re
 
+from .coaching import personal_only
 from .posting import parse_posting
 from .relevance import TECH, Target, has
 from .schemas import AdaptRequest, Section, compact, group, source_draft
@@ -138,24 +139,32 @@ def tailor(request: AdaptRequest):
     changes = []
     english = any(b.heading in ("Summary", "Objective", "Skills", "Education", "Work Experience", "Projects",
                                 "Relevant Courses", "Languages") for b in draft.sections)
-    target = Target(focus.posting, draft, english)
+    target = Target(focus.posting, draft, english, request.analysis)
+    focus.proposals = target.proposals
     objective = target.objective()
     summary = target.summary()
+    intent = target.intent()
     for key, heading, content in (("objective", "Objective" if english else "Objetivo", objective),
-                                  ("summary", "Summary" if english else "Resumo", summary)):
+                                  ("summary", "Summary" if english else "Resumo", summary or intent),
+                                  ("skills", "Skills" if english else "Habilidades", target.labels)):
         if content and len(draft.sections) < 18 and not any(group(b.heading) == key for b in draft.sections):
-            position = int(key == "summary" and group(draft.sections[0].heading) == "objective")
+            before = ("objective", "summary", "skills")
+            position = sum(group(b.heading) in before[:before.index(key)] for b in draft.sections)
             draft.sections.insert(position, Section(heading=heading, lines=[]))
     for index, block in enumerate(draft.sections):
         kind = group(block.heading)
         if kind == "objective" and objective:
             revised = [objective]
-        elif kind == "summary" and objective:
+        elif kind == "summary" and (objective or intent):
             generic = not block.lines or GOAL.search(block.lines[0])
             if summary and (generic or (not target.source["experience"] and target.focused)):
                 revised = [summary]
-            else:
+            elif objective:
                 revised = _summary(block.lines, focus, english)
+            else:
+                revised = block.lines
+            if intent and intent not in " ".join(revised) and len(revised) < 65:
+                revised = [*revised, intent]
         elif kind == "projects":
             revised = _projects(block.lines, focus, target)
         elif kind == "skills":
@@ -164,7 +173,7 @@ def tailor(request: AdaptRequest):
             elif target.operations and not target.technical and all(has(TECH, line) for line in block.lines):
                 revised = []
             else:
-                revised = _skills(block.lines, focus)
+                revised = _skills([line for line in block.lines if not personal_only(line)], focus)
         elif kind == "courses" and target.code and not target.office and not target.data and block.heading in ("Relevant Courses", "Cursos relevantes"):
             revised = [line for line in block.lines if not re.match(r"^(?:Microsoft )?Excel\b", line, re.I)
                        or "excel" in target.text]

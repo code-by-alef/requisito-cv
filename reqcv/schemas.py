@@ -30,10 +30,10 @@ class Finding(StrictModel):
     requirement: str = Field(min_length=1, max_length=250)
     job_quote: str = Field(min_length=1, max_length=700)
     category: Literal["required", "desired", "unclear"]
-    status: Literal["matched", "conflict", "uncertain"]
+    status: Literal["matched", "conflict", "uncertain", "partial"]
     resume_quote: str = Field(max_length=600)
     explanation: str = Field(min_length=1, max_length=500)
-    question_label: str = Field(default="", max_length=120)
+    personal: bool = False
 
 
 class Analysis(StrictModel):

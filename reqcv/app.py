@@ -133,8 +133,9 @@ def prepare(inputs: Inputs):
 
 @app.post("/api/draft")
 def draft(inputs: AdaptRequest):
-    result, changes, _ = tailor(inputs)
-    return {**result.model_dump(), "changes": changes, "coaching": coaching(inputs, result)}
+    result, changes, focus = tailor(inputs)
+    return {**result.model_dump(), "changes": changes, "coaching": coaching(inputs, result),
+            "profile_suggestions": focus.proposals}
 
 
 @app.post("/api/adapt")

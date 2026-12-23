@@ -72,8 +72,10 @@ input[type=file]::file-selector-button{border:0;background:var(--lavender);color
 .target input{margin:5px 0}
 .target summary{cursor:pointer;font-weight:650;color:var(--accent)}
 .target ul{margin:8px 0 0;padding-left:19px;font-size:.88rem}
-.finding .answer{margin-top:9px}
 .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:19px}
+.metrics.with-partial{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:760px){.metrics.with-partial{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.partial{color:var(--accent);background:var(--lavender)}
 .metric{padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .metric strong{display:block;font-size:1.75rem;line-height:1.15}
 .metric p{margin:5px 0 0;color:var(--quiet);font-size:.81rem}
@@ -112,8 +114,7 @@ input[type=file]::file-selector-button{border:0;background:var(--lavender);color
 #questions h4{margin:16px 0 8px;font-size:.94rem}
 #questions .question-content{margin-top:10px;font-size:.88rem}
 #questions .quote{margin:10px 0;font-size:.84rem}
-#questions .already{background:var(--ok-bg);color:var(--ok);padding:10px;border-radius:8px}
-#questions .more-skills>summary{color:var(--accent);font-weight:700}
+#questions .profile-note{background:var(--lavender);padding:10px;border-radius:8px;font-weight:600;overflow-wrap:anywhere}
 #questions .downloads{gap:7px;margin:4px 0}
 #questions .accepted p{white-space:pre-wrap;overflow-wrap:anywhere}
 .output-panel a,.visual-preview a{font-size:.85rem}

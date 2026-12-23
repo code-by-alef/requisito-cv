@@ -16,12 +16,11 @@ def review(cv, text, quote=""):
 
 
 class CoachingTests(unittest.TestCase):
-    def test_highlight_an_activity_as_a_skill_only_after_confirmation(self):
+    def test_highlight_documented_teamwork_without_an_extra_question(self):
         line = "Trabalhei em equipe para organizar um evento."
         draft, tips = review("Lia Teste\nProjetos\n" + line, "Trabalho em equipe", line)
-        self.assertEqual(tips["pending"][0]["excerpt"], line)
-        self.assertEqual(tips["pending"][0]["value"], "Trabalho em equipe")
-        self.assertNotIn("Habilidades", draft.model_dump_json())
+        self.assertFalse(tips["pending"])
+        self.assertEqual(next(b.lines for b in draft.sections if b.heading == "Habilidades"), ["Trabalho em equipe"])
 
     def test_device_skills_are_not_invoices_or_repair_certificates(self):
         for text in ("Emissão de nota fiscal eletrônica", "Manutenção de equipamentos eletrônicos",
@@ -34,8 +33,10 @@ class CoachingTests(unittest.TestCase):
         self.assertEqual(_assess(req, "matched", "skills", "Uso equipamentos eletrônicos.")[0], "matched")
 
     def test_questions_recognize_informal_wording_and_block_invented_rewrites(self):
-        _, tips = review("Lia Teste\nProjetos\nOrganizei documentos.", "Comunicativo e facil de aprender")
-        self.assertEqual({t["label"] for t in tips["pending"]}, {"Comunicação", "Facilidade de aprendizado"})
+        draft, tips = review("Lia Teste\nProjetos\nOrganizei documentos.", "Comunicativo e facil de aprender")
+        self.assertFalse(tips["pending"])
+        self.assertEqual(set(next(b.lines for b in draft.sections if b.heading == "Habilidades")),
+                         {"Comunicação", "Facilidade de aprendizado"})
         self.assertFalse(_safe_rewrite("Criei uma planilha para acompanhar as tarefas da loja.",
                                        "Com proatividade, criei uma planilha para acompanhar as tarefas da loja."))
 
@@ -50,18 +51,15 @@ class CoachingTests(unittest.TestCase):
 
     def test_existing_skills_are_not_suggested_twice(self):
         draft, tips = review("Lia Teste\nHabilidades\nComunicação, organização e trabalho em equipe.",
-                             "Facilidade de aprender")
-        self.assertIn("Comunicação", tips["existing"])
-        self.assertIn("Trabalho em equipe", tips["existing"])
-        self.assertEqual(tips["pending"][0]["label"], "Facilidade de aprendizado")
-        self.assertNotIn("aprendizado", draft.model_dump_json())
-        self.assertTrue(all(t["label"] not in tips["existing"] for t in tips["optional"]))
+                             "Comunicação, organização, trabalho em equipe e facilidade de aprender")
+        self.assertEqual(tips, {"pending": []})
+        skills = next(b.lines for b in draft.sections if b.heading == "Habilidades")
+        self.assertCountEqual(skills, ["Comunicação", "Organização", "Trabalho em equipe", "Facilidade de aprendizado"])
 
     def test_english_and_multiple_skills(self):
         draft, tips = review("Jamie Test\nProjects\nContributed to a team assignment.", "Communication and teamwork")
-        self.assertEqual([t["value"] for t in tips["pending"]], ["Communication", "Teamwork"])
-        self.assertTrue(all(t["section"] == "Skills" for t in tips["pending"]))
-        self.assertNotIn("Communication", draft.model_dump_json())
+        self.assertEqual(tips, {"pending": []})
+        self.assertCountEqual(next(b.lines for b in draft.sections if b.heading == "Skills"), ["Communication", "Teamwork"])
 
     def test_never_prefill_availability_credentials_or_numbers(self):
         for req in ("Disponibilidade de 20 horas por semana", "Certificação em segurança", "Experiência profissional"):

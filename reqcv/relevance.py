@@ -1,7 +1,8 @@
 """Match the work described in a posting to source skills and project evidence."""
 import re
 
-from .coaching import willing
+from .coaching import WILLING, DEVICES, profile_for, requested_topics
+from .evidence import FIRST_JOB
 from .schemas import compact, group
 
 
@@ -73,13 +74,15 @@ def task_phrase(duties, english):
         if feedback and "feedback" not in candidates[0]:
             return candidates[0] + " and " + feedback[0]
     if not english and len(candidates) > 1 and len(" ".join(candidates[:2])) < 96:
+        if candidates[0] == "realizar rotinas administrativas":
+            return candidates[1]
         second = re.sub(r"^organizar e atualizar ", "atualizar ", candidates[1])
         return joined([candidates[0], second], False)
     return candidates[0]
 
 
 class Target:
-    def __init__(self, posting, draft, english):
+    def __init__(self, posting, draft, english, analysis=None):
         self.english = english
         self.role = posting.role
         self.duties = posting.duties
@@ -93,12 +96,26 @@ class Target:
         self.operations = self.office or self.service or self.records or self.entry
         self.technical = self.code or self.data or has(DEVELOPMENT, self.text)
         self.task = task_phrase(self.duties, english)
-        self.focused = bool(self.role or self.task or self.operations or self.technical)
+        self.profile = profile_for(posting, draft, analysis)
+        self.focused = bool(self.role or self.task or self.operations or self.technical or self.profile)
         self.source = {key: [line for b in draft.sections if group(b.heading) == key for line in b.lines]
                        for key in ("summary", "skills", "projects", "experience", "courses")}
         self.prior = " ".join(self.source["summary"])
-        self.first = has(r"primeir[ao] (?:emprego|vaga|oportunidade|experiência)|first (?:job|role|opportunity|trainee)", self.prior)
+        self.first_job = bool(FIRST_JOB.search(self.prior))
+        self.first = self.first_job or has(r"primeir[ao] (?:emprego|vaga|oportunidade|experiência)|first (?:job|role|opportunity|trainee)", self.prior)
         self.labels = self._select()
+        self.priorities = []
+        self.proposals = []
+        for topic, stated in self.profile.items():
+            label = topic.en if english else topic.pt
+            if not stated:
+                self.proposals.append(label)
+            if topic is WILLING:
+                continue
+            if not stated and topic.pt in ("Responsabilidade", "Comprometimento", "Atenção aos detalhes"):
+                self.priorities.append(label.lower())
+            elif not any(topic in requested_topics(value) for value in self.labels):
+                self.labels.append(label)
 
     def objective(self):
         if self.role:
@@ -137,8 +154,6 @@ class Target:
                 return 7
         if (self.office or self.records or self.data) and has(r"excel|planilhas?|spreadsheets?", part):
             return 8
-        if (self.entry or willing(self.text)) and has(r"proatividade|iniciativa|initiative|adaptabilidade|adaptability", part):
-            return 6
         if self.service and has(r"comunica[cç][aã]o|communication|atendimento|customer service", part):
             return 7
         if (self.operations or self.technical) and has(PROBLEM, part):
@@ -155,6 +170,12 @@ class Target:
             return []
         for line in self.source["skills"]:
             for sentence in re.split(r"(?<=[.!?])\s+|[|;]", line):
+                if (self.office or has(r"word|excel|powerpoint|informática", self.text)) and re.fullmatch(
+                        r"(?:(?:conhecimentos? básicos? (?:em|de) )?(?:pacote office|microsoft office)"
+                        r"(?:\s*[-–—(]?\s*básico\)?)?|basic microsoft office)\.?", sentence.strip(), re.I):
+                    label = sentence.strip().rstrip(".")
+                    choices[compact(label)] = (8, label)
+                    continue
                 if has(QUALIFIED, sentence) or re.search(r"\d+\s*(?:anos|meses|years|months)", sentence, re.I):
                     continue
                 if has(r"projetos?|projects?|interesse|interested|usando|using|desejo|quero|busco", sentence):
@@ -163,6 +184,13 @@ class Target:
                 for item in re.split(r",\s*|\s+(?:e|and)\s+", sentence.strip(" .")):
                     item = item.strip(" .")
                     if not item or len(item.split()) > 5:
+                        continue
+                    topics = [t for t in requested_topics(item) if t is not DEVICES]
+                    if topics:
+                        for topic in topics:
+                            if topic in self.profile and topic is not WILLING:
+                                label = topic.en if self.english else topic.pt
+                                choices[compact(label)] = (9, label)
                         continue
                     score = self._rank(item)
                     if score:
@@ -213,38 +241,59 @@ class Target:
             return "In my software projects, I " + joined(parts, True) + "."
         return " ".join(result)
 
+    def intent(self):
+        sentences = []
+        if self.priorities:
+            values = joined(self.priorities, self.english)
+            if self.english:
+                sentences.append("I value " + values + ".")
+            elif has(r"prazos", self.text):
+                sentences.append("Meu foco é cumprir prazos com " + values + ".")
+            else:
+                sentences.append("Valorizo " + values + ".")
+        if WILLING in self.profile:
+            if self.english:
+                sentences.append("I am eager to learn and develop professionally.")
+            elif has(r"lançamentos em sistemas internos", self.text):
+                sentences.append("Tenho vontade de aprender a fazer lançamentos em sistemas internos e de me desenvolver na área.")
+            else:
+                sentences.append("Tenho vontade de aprender as rotinas da função e de me desenvolver profissionalmente.")
+        return " ".join(sentences)
+
     def summary(self):
         if not self.focused or has(r"apenas|somente|sem|n[aã]o|only|not|cannot|never|without", self.prior):
             return ""
         if self.code and (specific := self._technical_summary()):
             return specific
-        if not self.labels or not (self.operations or self.technical or self.duties):
+        proven = [label for label in self.labels if label not in self.proposals]
+        if not proven or not (self.operations or self.technical or self.duties):
             return ""
         labels = [label if has(DEVELOPMENT + r"|excel|office|power bi", label) or label.isupper()
-                  else label[0].lower() + label[1:] for label in self.labels]
+                  else label[0].lower() + label[1:] for label in proven]
         pieces = []
         if self.first and self.operations and not self.technical and not self.source["experience"]:
             if self.english:
                 pieces.append("I am seeking my first opportunity in this field.")
             else:
                 area = "na área administrativa" if self.office else "no atendimento ao público" if self.service else "nesta área"
-                pieces.append(f"Busco minha primeira oportunidade {area}.")
+                pieces.append("Busco meu primeiro emprego." if self.first_job else f"Busco minha primeira oportunidade {area}.")
         if self.english:
             pieces.append("My skills include " + joined(labels[:3], True) + ".")
         else:
             excel = next((item for item in labels if has("excel", item)), None)
+            if excel and len(labels) > 1:
+                labels = [item for item in labels if not has(r"office", item)]
             if excel and has(r"planilhas?", self.text):
-                pieces.append(f"Quero aplicar meus conhecimentos de {excel} na organização de planilhas.")
+                task = ("elaboração e atualização de planilhas e relatórios" if has("planilhas e relatórios", self.text)
+                        else "organização de planilhas")
+                pieces.append(f"Quero aplicar meus conhecimentos de {excel} na {task}.")
                 labels.remove(excel)
             elif excel:
                 labels.remove(excel)
                 pieces.append("Tenho conhecimentos de " + excel + ".")
-            if labels:
+            if labels and not self.priorities:
                 contribution = "Posso contribuir com " + joined(labels[:3], False)
                 if "trabalho em equipe" in labels and "comunicação" in labels and has(r"atendimento interno e externo", self.text):
                     contribution = "Valorizo o trabalho em equipe e a comunicação clara no atendimento interno e externo"
                 pieces.append(contribution + ".")
-        if any(willing(line) for line in self.source["summary"] + self.source["skills"]) and willing(self.text):
-            pieces.append("I am eager to learn and develop professionally." if self.english else
-                          "Tenho vontade de aprender e de me desenvolver profissionalmente.")
         return " ".join(pieces)

@@ -21,6 +21,7 @@ const statuses = {
   matched: { icon: "✓", label: "Comprovado" },
   conflict: { icon: "×", label: "Divergência" },
   uncertain: { icon: "?", label: "A confirmar" },
+  partial: { icon: "≈", label: "Indício parcial" },
 };
 const categories = { required: "Obrigatório", desired: "Desejável", unclear: "Tipo a confirmar" };
 const fieldNames = {
@@ -135,7 +136,7 @@ function sourceChanged() {
   $("activity-list").replaceChildren();
   $("comparison").hidden = true;
   $("adaptation").hidden = true;
-  for (const id of ["role", "company", "terms", "metrics", "warnings", "findings", "evidence-count", "progress-detail", "questions"]) {
+  for (const id of ["role", "company", "terms", "metrics", "warnings", "profile-notice", "findings", "evidence-count", "progress-detail", "questions"]) {
     $(id).replaceChildren();
   }
   $("editor").replaceChildren();
@@ -278,11 +279,18 @@ function normalized(text) {
 }
 
 function termsFrom(text) {
-  const phrase = text.replace(/^(?:boa|ability to|current residence in|availability of at least|knowledge of|proficiency in|experiência (?:com|em)|conhecimento (?:básico )?(?:de|em)|residência (?:em|no)|domínio de|habilidade (?:em|para)|facilidade para)\s+/i, "")
+  if (/^(?:boa )?comunicação (?:verbal|oral) e escrita/i.test(text)) return ["comunicação"];
+  const phrase = text.replace(/^escolaridade (?:mínima)?\s*:\s*/i, "")
+    .replace(/\s+será considerad[oa] um diferencial\.?$/i, "")
+    .replace(/^(?:boa|ability to|current residence in|availability of at least|knowledge of|proficiency in|experiência (?:com|em)|conhecimentos? (?:básicos? )?(?:de|em)|residência (?:em|no)|domínio de|habilidade (?:em|para)|facilidade para)\s+/i, "")
     .replace(/^trabalhar em equipe/i, "trabalho em equipe");
   return phrase.split(/\s+(?:e|ou|and|or)\s+|[,;]\s+/i)
     .map(term => term.trim().replace(/[.:;]$/, ""))
     .filter(term => term.length >= 2 && term.length <= 65);
+}
+
+function isProfileSuggestion(item) {
+  return item.personal && item.status === "uncertain";
 }
 
 function renderSummary() {
@@ -296,16 +304,25 @@ function renderSummary() {
   $("activity-list").replaceChildren(...duties.map(text => element("li", "", text)));
   $("role").textContent = role || "Comparação";
   $("company").textContent = company || "Requisitos da vaga";
-  const required = findings.filter(item => item.category === "required");
-  const base = required.length ? required : findings;
+  const profile = findings.filter(isProfileSuggestion);
+  const base = findings.filter(item => !isProfileSuggestion(item));
   const count = base.filter(item => item.status === "matched").length;
-  $("evidence-count").textContent = (required.length ? "Requisitos obrigatórios" : "Requisitos") + " · " + count + " de " + base.length + " com evidência";
-  $("evidence-bar").max = base.length;
+  $("evidence-count").textContent = base.length ? count + " de " + base.length + " requisitos com evidência" : "Perfil solicitado pela vaga";
+  $("evidence-bar").hidden = !base.length;
+  $("evidence-bar").max = Math.max(1, base.length);
+  const notice = $("profile-notice");
+  notice.hidden = !profile.length;
+  notice.replaceChildren();
+  if (profile.length) {
+    notice.append(element("strong", "", "Perfil pedido pela vaga"),
+      element("p", "", profile.map(item => item.requirement).join(" · ")),
+      element("p", "field-note", "Estas características não estão explícitas no currículo original. São sugestões para o rascunho e ficam fora da contagem acima."));
+  }
   $("evidence-bar").value = count;
   $("warnings").textContent = (notes || []).join(" ");
   $("warnings").hidden = !notes?.length;
   const keywords = new Map();
-  for (const item of findings) {
+  for (const item of base) {
     for (const term of termsFrom(item.job_quote)) keywords.set(normalized(term), term);
   }
   const cv = " " + normalized($("resume").value) + " ";
@@ -323,10 +340,15 @@ function renderSummary() {
 }
 
 function renderFindings() {
-  const items = state.analysis?.findings || [];
+  const items = (state.analysis?.findings || []).filter(item => !isProfileSuggestion(item));
   const metrics = $("metrics");
+  const partial = items.some(item => item.status === "partial");
+  metrics.classList.toggle("with-partial", partial);
+  $("filter").querySelector('[value="partial"]').hidden = !partial;
+  if (!partial && $("filter").value === "partial") $("filter").value = "all";
   metrics.replaceChildren();
   for (const [key, status] of Object.entries(statuses)) {
+    if (!partial && key === "partial") continue;
     const total = items.filter(item => item.status === key);
     const metric = element("div", "metric");
     const required = total.filter(item => item.category === "required").length;
@@ -346,7 +368,8 @@ function renderFindings() {
     const status = statuses[item.status];
     const card = element("article", "panel finding");
     const line = element("div", "top");
-    line.append(element("h3", "", item.requirement), element("span", "state " + item.status, status.icon + " " + status.label));
+    const label = item.status === "conflict" && item.category === "desired" ? "Diferencial ausente" : status.label;
+    line.append(element("h3", "", item.requirement), element("span", "state " + item.status, status.icon + " " + label));
     const quotes = element("div", "quotes");
     for (const [label, text] of [["Anúncio", item.job_quote], ["Currículo", item.resume_quote || "Evidência a confirmar"]]) {
       const quote = element("blockquote", "quote");
@@ -354,20 +377,6 @@ function renderFindings() {
       quotes.append(quote);
     }
     card.append(line, element("p", "kind", categories[item.category]), quotes, element("p", "", item.explanation));
-    if (item.question_label) {
-      const answer = element("button", "button outline small answer", "Revisar e incluir no resumo →");
-      answer.type = "button";
-      answer.addEventListener("click", async () => {
-        await openDraft();
-        const question = Array.from($("questions").querySelectorAll(".question-card"))
-          .find(node => node.dataset.label === item.question_label);
-        if (!question) return;
-        question.open = true;
-        question.scrollIntoView({block:"center"});
-        question.querySelector("summary").focus({preventScroll:true});
-      });
-      card.append(answer);
-    }
     container.append(card);
   }
   if (!container.childElementCount) container.append(element("p", "field-note", "Nenhum requisito nesta categoria."));
@@ -442,7 +451,6 @@ function applyProfile() {
 
 function questionCard(item) {
   const details = element("details", "question-card");
-  details.dataset.label = item.label;
   const summary = element("summary", "", item.label);
   const body = element("div", "question-content");
   body.append(element("strong", "", item.question), element("p", "", item.tip));
@@ -536,26 +544,21 @@ function questionCard(item) {
 
 function renderQuestions(draft) {
   const target = $("questions");
-  const {pending, optional, existing} = draft.coaching;
-  target.hidden = false;
-  target.replaceChildren(element("h3", "", "Dicas e perguntas"),
-    element("p", "", "Revise cada sugestão no idioma do currículo. Só o que você confirmar aqui entra no rascunho. A comparação original permanece igual."));
+  const {pending} = draft.coaching;
+  const suggestions = draft.profile_suggestions;
+  target.replaceChildren();
+  target.hidden = !pending.length && !suggestions.length;
+  $("review-tips").hidden = target.hidden;
+  $("review-tips").textContent = pending.length ? "Dicas e perguntas" : "Perfil da vaga";
+  if (suggestions.length) {
+    target.append(element("h3", "", "Perfil da vaga"),
+      element("p", "profile-note", suggestions.join(" · ")),
+      element("p", "field-note", "O rascunho já inclui essas sugestões no resumo ou nas habilidades. Mantenha apenas o que descreve você."));
+  }
   if (pending.length) {
-    target.append(element("h4", "", "Para esta vaga"));
+    target.append(element("h4", "", "Informações a conferir"),
+      element("p", "field-note", "Responda se desejar completar o currículo com fatos que possa confirmar. A comparação considera o original."));
     for (const item of pending) target.append(questionCard(item));
-  }
-  if (existing.length) {
-    target.append(element("p", "already", "Já em habilidades · " + existing.join(" · ")));
-  }
-  if (optional.length) {
-    const more = element("details", "more-skills");
-    more.append(element("summary", "", "Outras habilidades pessoais"),
-      element("p", "", "Escolha apenas as que representam você e ajudam nesta candidatura."));
-    for (const item of optional) more.append(questionCard(item));
-    target.append(more);
-  }
-  if (!pending.length && !optional.length) {
-    target.append(element("p", "", "Revise se cada habilidade está apoiada por um exemplo concreto."));
   }
 }
 
@@ -642,7 +645,7 @@ function showSuggestions(data, areas) {
     ignore.addEventListener("click", () => card.remove());
     target.append(card);
   }
-  if (!data.suggestions.length) target.append(element("p", "field-note", "Nenhuma reformulação adicional passou pela verificação dos fatos. Revise o rascunho abaixo."));
+  if (!data.suggestions.length) target.append(element("p", "field-note", "Não há outras reformulações sugeridas. Confira o rascunho abaixo."));
 }
 
 async function suggest(data, areas, current) {

@@ -59,7 +59,7 @@ class TargetingTests(unittest.TestCase):
 
     def test_duties_do_not_change_the_denominator_or_pick_up_benefits(self):
         post = parse_posting(GENERAL)
-        self.assertEqual(len(post.criteria), 4)
+        self.assertEqual(len(post.criteria), 5)
         self.assertEqual(len(post.duties), 3)
         self.assertFalse(post.role)
         self.assertNotIn("programação", str(post.duties))
@@ -79,7 +79,8 @@ class TargetingTests(unittest.TestCase):
         self.assertIn("planilhas", section(draft, "summary"))
         self.assertIn("atendimento interno e externo", section(draft, "summary"))
         self.assertTrue(all(skill in section(draft, "skills") for skill in
-                            ("Microsoft Excel", "Comunicação", "Organização", "Trabalho em equipe", "Adaptabilidade")))
+                            ("Microsoft Excel", "Comunicação", "Organização", "Trabalho em equipe")))
+        self.assertNotIn("Adaptabilidade", section(draft, "skills"))
         text = read_docx(ats_docx(draft))
         self.assertFalse(verify_order(text, draft))
         self.assertLess(text.index("OBJETIVO"), text.index("RESUMO"))
@@ -117,12 +118,11 @@ class TargetingTests(unittest.TestCase):
             request = AdaptRequest(job=job, resume=CANDIDATE, analysis=analyze(Inputs(job=job, resume=CANDIDATE)))
             finding = request.analysis.findings[0]
             self.assertEqual(finding.status, "uncertain")
-            self.assertEqual(finding.question_label, "Vontade de aprender")
+            self.assertTrue(finding.personal)
             draft = tailor(request)[0]
             prompts = coaching(request, draft)["pending"]
-            self.assertEqual(prompts[0]["section"], "Resumo")
-            self.assertIn("vontade de aprender", prompts[0]["value"])
-            self.assertIn("Proatividade", [p["label"] for p in prompts])
+            self.assertFalse(prompts)
+            self.assertIn("vontade de aprender", section(draft, "summary"))
             self.assertNotIn("proatividade", draft.model_dump_json().lower())
             for sentence in ("Tenho disposição para aprender.", "Tenho interesse em aprender."):
                 result = analyze(Inputs(job=job, resume="Rafa Teste\nResumo\n" + sentence))

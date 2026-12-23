@@ -36,8 +36,8 @@ class ComparisonTests(unittest.TestCase):
     def test_invalid_evidence_cannot_mark_a_requirement_as_matched(self):
         choices = Decisions(choices=[
             Choice(job=1, cv=2, status="matched", kind="required"),
-            Choice(job=2, cv=2, status="matched", kind="desired"),
-            Choice(job=3, cv=999, status="matched", kind="required"),
+            # Excel was resolved locally. The English requirement is the second remaining item.
+            Choice(job=2, cv=999, status="matched", kind="required"),
             Choice(job=30, cv=1, status="conflict", kind="required"),
         ])
         with patch("reqcv.local_ai._ask", return_value=choices):
