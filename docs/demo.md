@@ -66,6 +66,6 @@ Agenda | Python
 Desenvolvi um aplicativo para organizar os horários da feira.
 ```
 
-Em **Dicas e perguntas**, abra o item sobre eletrônicos. O aplicativo da feira serve como pista. Para simular uma resposta, escreva “Uso de tablets para organizar agendamentos” e escolha **Confirmar e incluir**. Pule trabalho em equipe. Confira **Habilidades**, desfaça a inclusão e verifique a prévia do PDF.
+Em **Dicas e perguntas**, abra o item sobre eletrônicos. O aplicativo da feira serve como pista. Para simular uma resposta, escreva “Uso de tablets para organizar agendamentos” e escolha **Confirmar e incluir**. Verifique se trabalho em equipe e facilidade de aprendizado já entraram no rascunho sem perguntas adicionais. Confira **Habilidades**, desfaça a inclusão e verifique a prévia do PDF.
 
-Open the electronics question under **Dicas e perguntas**. Use the school project as a memory cue. For this fictional example, enter “Uso de tablets para organizar agendamentos” and select **Confirmar e incluir**. Skip teamwork. Check the skills section, undo the addition and inspect the PDF preview.
+Open the electronics question under **Dicas e perguntas**. Use the school project as a memory cue. For this fictional example, enter “Uso de tablets para organizar agendamentos” and select **Confirmar e incluir**. Check that teamwork and quick learning already appear in the draft without extra questions. Check the skills section, undo the addition and inspect the PDF preview.
